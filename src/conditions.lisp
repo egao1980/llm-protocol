@@ -12,9 +12,32 @@
 ;;; (one extra GENERATE + relaxed parse + text fallback), not HTTP RETRY.
 
 (define-condition llm-error (error)
-  ((message :initarg :message :reader llm-error-message :initform nil))
+  ((message :initarg :message :reader llm-error-message :initform nil)
+   ;; 0.9.0 (llm-protocol#23): the backend condition this error translates.
+   ;; Subclasses that already had a CAUSE slot (LLM-OUTPUT-ERROR,
+   ;; LLM-TRANSPORT-ERROR) share it, so their own readers stay valid.
+   (cause :initarg :cause :reader llm-error-cause :initform nil))
+  (:documentation "Root of every llm-protocol condition. MESSAGE is a short
+text; CAUSE (0.9.0) is the original condition a backend translated, or NIL.
+Backends signal the protocol classes with :CAUSE instead of defining a
+subclass to carry it.")
   (:report (lambda (c s)
              (format s "llm error~@[: ~a~]" (llm-error-message c)))))
+
+(defmethod print-object :around ((condition llm-error) stream)
+  "Append \" (cause: <cause>)\" to every LLM-ERROR report when CAUSE is set and
+the report does not already show it (LLM-TRANSPORT-ERROR prints it itself)."
+  (let ((cause (llm-error-cause condition)))
+    (if (or *print-escape* (null cause))
+        (call-next-method)
+        (let ((report (with-output-to-string (s) (call-next-method condition s)))
+              (cause-text (ignore-errors (princ-to-string cause))))
+          (write-string report stream)
+          (when (and cause-text
+                     (plusp (length cause-text))
+                     (not (search cause-text report)))
+            (format stream " (cause: ~a)" cause-text))
+          condition))))
 
 (define-condition llm-missing-backend (llm-error) ()
   (:report (lambda (c s)

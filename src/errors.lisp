@@ -30,7 +30,7 @@
 ;;;     LLM-AUTH-ERROR. 404 → LLM-NOT-FOUND. Anything else → LLM-HTTP-ERROR.
 ;;;
 ;;;   MAKE-LLM-HTTP-ERROR status &key body message retry-after provider url
-;;;   model → the condition object (MAKE-CONDITION; not signalled). Its class
+;;;   model cause → the condition object (MAKE-CONDITION; not signalled). Its class
 ;;;   is LLM-HTTP-ERROR-CLASS. RETRY-AFTER is seconds, or a header string
 ;;;   read with PARSE-RETRY-AFTER. RETRYABLE-P is HTTP-STATUS-RETRYABLE-P of
 ;;;   STATUS, except: overflow, auth and not-found are never retryable, and
@@ -147,14 +147,16 @@ Any other object (NIL, \"429\", 429.0) falls into the last cell. Never signals."
          'llm-http-error))
     (t 'llm-http-error)))
 
-(defun make-llm-http-error (status &key body message retry-after provider url model)
+(defun make-llm-http-error (status &key body message retry-after provider url model
+                                       cause)
   "The condition object for an HTTP error answer, made with MAKE-CONDITION and
 not signalled. Its class is LLM-HTTP-ERROR-CLASS. RETRYABLE-P is not passed:
 each subclass's :DEFAULT-INITARGS carry it (rate-limited and overloaded T;
 auth, not-found and context overflow NIL), and a plain LLM-HTTP-ERROR leaves
 the slot unbound, so LLM-HTTP-ERROR-RETRYABLE-P derives it from STATUS.
 MESSAGE defaults to \"HTTP <status>\" for an integer STATUS. RETRY-AFTER is
-read with PARSE-RETRY-AFTER. Never signals."
+read with PARSE-RETRY-AFTER. CAUSE (0.9.0) is the backend condition behind the
+answer, stored in LLM-ERROR-CAUSE. Never signals."
   (make-condition (llm-http-error-class status :body body :message message)
                   :status status
                   :body body
@@ -163,7 +165,8 @@ read with PARSE-RETRY-AFTER. Never signals."
                   :retry-after (parse-retry-after retry-after)
                   :provider provider
                   :url url
-                  :model model))
+                  :model model
+                  :cause cause))
 
 (defun %ascii-integer (string start end)
   "The integer that STRING spells from START to END in ASCII digits (one or
