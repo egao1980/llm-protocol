@@ -3,6 +3,7 @@
   (:nicknames #:stack-llm)
   (:export #:llm-error
            #:llm-error-message
+           #:llm-error-cause
            #:llm-missing-backend
            #:llm-unsupported
            #:llm-unknown-provider
