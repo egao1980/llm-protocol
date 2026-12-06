@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.9.0"
+  :version "0.10.0"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "egao1980"
   :license "MIT"
@@ -45,22 +45,22 @@
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
 (defsystem "llm-protocol/router"
-  :version "0.4.0"
+  :version "0.5.0"
   :description "CLOS routing policies (fallback / budget / latency) over llm-protocol"
   :author "egao1980"
   :license "MIT"
-  :depends-on ("llm-protocol")
+  :depends-on ((:version "llm-protocol" "0.10.0"))
   :pathname "src/router"
   :serial t
   :components ((:file "router"))
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
 (defsystem "llm-protocol/telemetry"
-  :version "0.3.0"
+  :version "0.4.0"
   :description "GenAI semconv spans for llm-protocol generate/respond/embed"
   :author "egao1980"
   :license "MIT"
-  :depends-on ("llm-protocol" "telemetry-protocol")
+  :depends-on ((:version "llm-protocol" "0.10.0") "telemetry-protocol")
   :pathname "src/telemetry"
   :serial t
   :components ((:file "instrument"))
@@ -87,7 +87,8 @@
                (:file "telemetry-test")
                (:file "parts-test")
                (:file "release-080-test")
-               (:file "release-090-test"))
+               (:file "release-090-test")
+               (:file "release-0100-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

@@ -11,6 +11,14 @@
 
 (defparameter +gen-ai-client-token-usage+ "gen_ai.client.token.usage")
 
+(defparameter +llm-router-candidate+ "llm.router.candidate"
+  "Router span attribute: class name of the candidate that answered.")
+
+(defvar *%llm-span-frame* nil
+  "Enclosing LLM span's frame, (USAGE-RECORDED-P CHILD-BACKEND). A span whose
+call went through an inner LLM span (stream-generate default, router) records
+no usage metric: the innermost span does, once (llm-protocol#25).")
+
 (defun %telemetry-request-model (backend model)
   (or (%model-id model)
       (ignore-errors (backend-model backend))))
@@ -60,7 +68,7 @@
     ((llm-embed-result-p result) (llm-embed-result-model result))
     (t nil)))
 
-(defun %annotate-llm-span (span backend request-model result)
+(defun %annotate-llm-span (span backend request-model result &key (metrics t))
   (let* ((usage (%telemetry-usage result))
          (response-model (%telemetry-response-model result))
          (response-id (and (llm-response-p result) (llm-response-id result)))
@@ -77,13 +85,13 @@
     (when cost
       (telemetry-protocol:set-span-attribute
        telemetry-protocol:*telemetry-backend* span +gen-ai-usage-cost+ cost))
-    (when in
+    (when (and metrics in)
       (telemetry-protocol:record-metric
        telemetry-protocol:*telemetry-backend* +gen-ai-client-token-usage+ in
        :unit "token"
        :attributes (list telemetry-protocol:+gen-ai-request-model+ (or model "")
                          +gen-ai-token-type+ "input")))
-    (when out
+    (when (and metrics out)
       (telemetry-protocol:record-metric
        telemetry-protocol:*telemetry-backend* +gen-ai-client-token-usage+ out
        :unit "token"
@@ -92,15 +100,31 @@
     span))
 
 (defun %call-with-llm-span (span-name operation-name backend model thunk)
-  (let ((request-model (%telemetry-request-model backend model)))
+  (let ((request-model (%telemetry-request-model backend model))
+        (operation-name (%telemetry-operation-name backend operation-name))
+        (parent *%llm-span-frame*)
+        (frame (list nil nil)))
     (telemetry-protocol:with-span (span-name :kind :client)
       (telemetry-protocol:instrument-gen-ai-span
        telemetry-protocol:*current-span*
        :operation-name operation-name
        :request-model request-model)
-      (let ((result (funcall thunk)))
+      (let* ((result (let ((*%llm-span-frame* frame))
+                       (funcall thunk)))
+             (routed (equal operation-name "route"))
+             (record (not (or routed (first frame))))
+             (usage (%telemetry-usage result)))
         (%annotate-llm-span telemetry-protocol:*current-span*
-                            backend request-model result)
+                            backend request-model result :metrics record)
+        (when (and routed (second frame))
+          (telemetry-protocol:set-span-attribute
+           telemetry-protocol:*telemetry-backend* telemetry-protocol:*current-span*
+           +llm-router-candidate+
+           (string-downcase (class-name (class-of (second frame))))))
+        (when parent
+          (setf (second parent) backend)
+          (when (or (first frame) (and record usage))
+            (setf (first parent) t)))
         result))))
 
 ;;; Specializer T (not LLM-BACKEND): an :around with the same
