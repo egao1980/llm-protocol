@@ -112,6 +112,8 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
 
 **Truncated streams.** A streamed response that closes without a terminal signal (no finish reason, end sentinel or completed event) is not a success: backends call `signal-incomplete-response`, which signals `llm-incomplete-response` (an `llm-http-error`, retryable, class `:transient`) carrying the partial response (`llm-incomplete-response-partial`, finish reason `:incomplete`). Restarts: `use-partial-response` (helper `invoke-use-partial-response`) returns the partial response; `use-value` substitutes one; an outer `retry` re-runs the call.
 
+**Streams and retries (0.10.0).** Once a streaming call has passed a part to `on-part`, nothing retries it on its own: `auto-retry` / `with-auto-retry` and `call-with-retry-policy` decline, so the caller never gets the same parts twice. Failures before the first part retry as before. The `retry` restart is still there; invoking it yourself re-runs the call and its parts.
+
 **The `retry` restart** that `with-llm-restarts` and `call-with-retry-policy` establish is `llm-protocol:retry` (exported since 0.8.0), next to the standard `use-value`. A handler can name it directly (`(invoke-restart 'stack-llm:retry)`), and a package that `:use`s llm-protocol gets the same symbol, not a restart of its own name. `invoke-retry` is the helper.
 
 ```lisp
@@ -122,6 +124,16 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
 **Tokens anchored on usage.** `llm-usage` carries `cache-read-tokens` / `cache-write-tokens`; `llm-usage-prompt-tokens` is the whole measured prompt. `compaction-part-p` marks a provider-side compaction summary (Anthropic `compaction` block) and `compaction-part-text` reads it. `(anchored-token-count backend turns :usage u :anchor-count n)` counts the first N turns (the prompt U measured plus its reply) as measured and estimates only the turns after them — far closer than the chars/4 heuristic over the whole history.
 
 **Router** (`llm-protocol/router`). `llm-router-backend` implements the full GF surface by delegating through a `routing-policy`. Policies are CLOS — wrap to compose (`budget-policy` around `fallback-chain-policy`). `fallback-chain-policy` advances on `llm-error` subtypes and retryable `llm-http-error` (429 / 5xx / 408 / 409) — try the next backend, do not add a second same-backend retry loop. `budget-policy` accounts `llm-usage` per scope string against an `llm-budget` (token + cost ceilings). Over ceiling → `llm-budget-exceeded` with restarts `continue-anyway`, `use-cheaper-model`, `abort`. `least-latency-policy` picks the lowest EWMA.
+
+Streaming fallback (0.10.0): `stream-generate` / `stream-respond` move to the next candidate on their own only while the failed attempt has passed no part to `on-part`. After a part, the router signals the error with a `use-next-backend` restart (helper `invoke-use-next-backend`) when a next candidate exists. The caller already has this attempt's parts and decides: invoke it to run the request on the next backend (its parts follow), or let the error through.
+
+```lisp
+(handler-bind ((stack-llm:llm-error
+                 (lambda (c)
+                   (clear-display)                ; drop the partial answer
+                   (stack-llm:invoke-use-next-backend c))))
+  (stack-llm:stream-generate router "hi" :on-part #'show-part))
+```
 
 ```lisp
 (asdf:load-system "llm-protocol/router")
@@ -134,7 +146,7 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
   (stack-llm:llm-response-text (stack-llm:generate r "hi")))
 ```
 
-**Telemetry** (`llm-protocol/telemetry`). Optional — core stays dep-free. `:around` methods wrap `generate` / `stream-generate` / `respond` / `stream-respond` / `embed` with `telemetry-protocol:with-span` + `instrument-gen-ai-span`. Safe against the no-op default backend. Cost is USD from `llm-usage` × `llm-model-info` `input-price` / `output-price` (USD per 1M; catalog `:models` fills gaps).
+**Telemetry** (`llm-protocol/telemetry`). Optional — core stays dep-free. `:around` methods wrap `generate` / `stream-generate` / `respond` / `stream-respond` / `embed` with `telemetry-protocol:with-span` + `instrument-gen-ai-span`. Safe against the no-op default backend. Cost is USD from `llm-usage` × `llm-model-info` `input-price` / `output-price` (USD per 1M; catalog `:models` fills gaps). Token usage (`gen_ai.client.token.usage`) is recorded once per model call, by the innermost span (0.4.0): a span whose call went through another LLM span (default `stream-respond`, a `stream-generate` built on `generate`, the router) keeps its attributes but records no metric. Router spans have operation name `route` and `llm.router.candidate` (class name of the candidate that answered).
 
 ```lisp
 (asdf:load-system "llm-protocol/telemetry")

@@ -64,6 +64,8 @@
            #:invoke-ignore-output
            #:invoke-continue-anyway
            #:invoke-use-cheaper-model
+           #:use-next-backend
+           #:invoke-use-next-backend
            #:auto-retry
            #:auto-ignore-output
            #:with-auto-retry

@@ -750,7 +750,33 @@ sequence. Default method is ITEMS->TURNS then GENERATE. → LLM-RESPONSE (ITEMS 
 (defgeneric list-models (backend &key)
   (:documentation "→ list of LLM-MODEL-INFO."))
 
+(defgeneric %telemetry-operation-name (backend operation-name)
+  (:documentation "gen_ai.operation.name for a span around BACKEND (llm-protocol/telemetry).
+Default: OPERATION-NAME. The router answers \"route\" (llm-protocol#25).")
+  (:method (backend operation-name)
+    (declare (ignore backend))
+    operation-name))
+
+(defun %track-on-part (args cell)
+  "ARGS with :ON-PART wrapped to mark CELL before each part reaches the caller."
+  (let ((on-part (getf args :on-part)))
+    (if (null on-part)
+        args
+        (let ((args (copy-list args)))
+          (setf (getf args :on-part)
+                (lambda (part)
+                  (setf (car cell) t)
+                  (funcall on-part part)))
+          args))))
+
 (defun %call-with-output (fn backend payload args)
+  "Streaming calls (an :ON-PART in ARGS) bind *%STREAM-DELIVERY* so retry
+handlers can tell whether a part already reached the caller (llm-protocol#28)."
+  (let* ((cell (and (getf args :on-part) (list nil)))
+         (*%stream-delivery* cell))
+    (%call-with-output-1 fn backend payload (if cell (%track-on-part args cell) args))))
+
+(defun %call-with-output-1 (fn backend payload args)
   (with-llm-restarts
     (let* ((settings (getf args :settings))
            (output (getf args :output))

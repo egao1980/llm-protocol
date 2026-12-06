@@ -253,9 +253,18 @@ failed with CONDITION, or NIL when POLICY does not retry it.")
                     (jittered-delay backoff (retry-policy-jitter policy))
                     backoff))))))))
 
+(defvar *%stream-delivery* nil
+  "Innermost streaming call's cell: (CAR cell) is T once a part reached ON-PART.
+Bound by STREAM-GENERATE / STREAM-RESPOND (NIL inside GENERATE / RESPOND).")
+
+(defun %stream-parts-delivered-p ()
+  "T inside a streaming call that already passed a part to the caller."
+  (and *%stream-delivery* (car *%stream-delivery*) t))
+
 (defun call-with-retry-policy (thunk &key (policy *retry-policy*) (sleep #'sleep))
   "Call THUNK; when it signals an LLM-ERROR that POLICY retries, unwind, call
 SLEEP with the delay and call THUNK again. Other conditions pass through.
+No automatic retry once a streaming call has passed a part to ON-PART (0.10.0).
 Also establishes a RETRY restart (no wait) for outer handlers."
   (let ((attempt 1))
     (loop
@@ -266,7 +275,7 @@ Also establishes a RETRY restart (no wait) for outer handlers."
                 (handler-bind ((llm-error
                                  (lambda (c)
                                    (let ((d (retry-delay policy c attempt)))
-                                     (when d
+                                     (when (and d (not (%stream-parts-delivered-p)))
                                        (setf delay d)
                                        (invoke-restart retry))))))
                   (funcall thunk))))
@@ -341,10 +350,19 @@ HANDLER-BIND on LLM-INCOMPLETE-RESPONSE."
           (invoke-restart r backend model)
           (invoke-restart r backend)))))
 
+(defun invoke-use-next-backend (&optional condition)
+  "Invoke USE-NEXT-BACKEND when active (decline otherwise). A router offers it
+when a streaming candidate fails after parts reached ON-PART (0.10.0)."
+  (let ((r (find-restart 'use-next-backend condition)))
+    (when r (invoke-restart r))))
+
 (defun auto-retry (condition)
   "HANDLER-BIND: RETRY only when LLM-HTTP-ERROR-RETRYABLE-P.
-   Decline (return) when the error is not retryable so outer handlers run."
+   Decline (return) when the error is not retryable so outer handlers run.
+   Declines too once a streaming call has passed a part to ON-PART (0.10.0):
+   a retry would deliver the parts again."
   (when (and (typep condition 'llm-http-error)
+             (not (%stream-parts-delivered-p))
              (llm-http-error-retryable-p condition)
              (find-restart 'retry condition))
     (invoke-retry condition)))

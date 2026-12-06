@@ -289,7 +289,12 @@ Cost uses LLM-MODEL-INFO INPUT-PRICE / OUTPUT-PRICE as USD per 1M tokens."))
                           cands))
         (first cands))))
 
-(defun %router-dispatch (router request fn)
+(defun %router-dispatch (router request fn &optional on-part)
+  "Run FN (backend model on-part) on the policy's pick; advance to the next
+candidate on a fallback-worthy LLM-ERROR. Streaming (ON-PART given): the
+fallback is transparent only while this attempt has passed no part to ON-PART.
+After that the error is signalled with a USE-NEXT-BACKEND restart (when a next
+candidate exists), so the caller decides (llm-protocol#28)."
   (let* ((policy (llm-router-policy router))
          (request (%as-route-request request))
          (scope (or (route-request-scope request)
@@ -309,14 +314,20 @@ Cost uses LLM-MODEL-INFO INPUT-PRICE / OUTPUT-PRICE as USD per 1M tokens."))
     (tagbody
      :next
        (let* ((backend (or forced (select-backend policy request remaining)))
-              (start (get-internal-real-time)))
+              (start (get-internal-real-time))
+              (delivered nil)
+              (attempt-on-part (and on-part
+                                    (lambda (part)
+                                      (setf delivered t)
+                                      (funcall on-part part)))))
          (unless backend
            (error 'llm-missing-backend
                   :message "llm router has no backend for this request"))
          (handler-case
              (let ((result (funcall fn backend
                                     (or forced-model
-                                        (route-request-model request)))))
+                                        (route-request-model request))
+                                    attempt-on-part)))
                (record-latency policy backend
                                (float (/ (- (get-internal-real-time) start)
                                          internal-time-units-per-second)
@@ -332,15 +343,23 @@ Cost uses LLM-MODEL-INFO INPUT-PRICE / OUTPUT-PRICE as USD per 1M tokens."))
                (return-from %router-dispatch result))
            (llm-error (c)
              (let ((next (remove backend remaining :count 1 :test #'eq)))
-               (if (and (%has-fallback-chain policy)
-                        (%fallback-worthy-p c)
-                        next
-                        (not (eq next remaining)))
-                   (progn
-                     (setf remaining next
-                           forced nil)
-                     (go :next))
-                   (error c)))))))))
+               (cond
+                 ((not (and (%has-fallback-chain policy)
+                            (%fallback-worthy-p c)
+                            next
+                            (not (eq next remaining))))
+                  (error c))
+                 ((not delivered)
+                  (setf remaining next
+                        forced nil)
+                  (go :next))
+                 (t
+                  (restart-case (error c)
+                    (use-next-backend ()
+                      :report "Run the request on the next backend (parts from this one were already delivered)"
+                      (setf remaining next
+                            forced nil)
+                      (go :next))))))))))))
 
 (defmethod backend-model ((backend llm-router-backend))
   (let ((b (%router-select backend)))
@@ -366,7 +385,8 @@ later sends to a candidate without compaction get PORTABLE-TURNS."
    backend
    (make-llm-route-request :operation :generate :turns turns :model model
                            :settings settings)
-   (lambda (selected chosen-model)
+   (lambda (selected chosen-model &optional attempt-on-part)
+     (declare (ignore attempt-on-part))
      (generate selected turns :model (or chosen-model model)
                :settings settings :tools tools :tool-choice tool-choice
                :output output))))
@@ -377,10 +397,11 @@ later sends to a candidate without compaction get PORTABLE-TURNS."
    backend
    (make-llm-route-request :operation :stream-generate :turns turns :model model
                            :settings settings)
-   (lambda (selected chosen-model)
+   (lambda (selected chosen-model attempt-on-part)
      (stream-generate selected turns :model (or chosen-model model)
                       :settings settings :tools tools :tool-choice tool-choice
-                      :on-part on-part :output output))))
+                      :on-part attempt-on-part :output output))
+   on-part))
 
 (defmethod respond ((backend llm-router-backend) items &key model settings tools
                     tool-choice output)
@@ -388,7 +409,8 @@ later sends to a candidate without compaction get PORTABLE-TURNS."
    backend
    (make-llm-route-request :operation :respond :turns items :model model
                            :settings settings)
-   (lambda (selected chosen-model)
+   (lambda (selected chosen-model &optional attempt-on-part)
+     (declare (ignore attempt-on-part))
      (respond selected items :model (or chosen-model model)
               :settings settings :tools tools :tool-choice tool-choice
               :output output))))
@@ -399,17 +421,19 @@ later sends to a candidate without compaction get PORTABLE-TURNS."
    backend
    (make-llm-route-request :operation :stream-respond :turns items :model model
                            :settings settings)
-   (lambda (selected chosen-model)
+   (lambda (selected chosen-model attempt-on-part)
      (stream-respond selected items :model (or chosen-model model)
                      :settings settings :tools tools :tool-choice tool-choice
-                     :on-part on-part :output output))))
+                     :on-part attempt-on-part :output output))
+   on-part))
 
 (defmethod embed ((backend llm-router-backend) inputs &key model dimensions
                   encoding-format)
   (%router-dispatch
    backend
    (make-llm-route-request :operation :embed :inputs inputs :model model)
-   (lambda (selected chosen-model)
+   (lambda (selected chosen-model &optional attempt-on-part)
+     (declare (ignore attempt-on-part))
      (embed selected inputs :model (or chosen-model model)
             :dimensions dimensions :encoding-format encoding-format))))
 
@@ -429,3 +453,8 @@ later sends to a candidate without compaction get PORTABLE-TURNS."
     (if selected
         (context-window selected model)
         (call-next-method))))
+
+(defmethod %telemetry-operation-name ((backend llm-router-backend) operation-name)
+  "Router spans are not model calls: own operation name, no usage metric."
+  (declare (ignore operation-name))
+  "route")
