@@ -13,6 +13,7 @@ CLOS **turns + typed parts** for [cl-stack](https://github.com/egao1980/cl-stack
 | `llm-protocol/schema` | `schema-protocol` + `schema-protocol-json` → `llm-response-output` |
 | `llm-protocol/router` | `llm-router-backend` + CLOS policies (fallback / budget / latency) |
 | `llm-protocol/telemetry` | GenAI semconv spans around `generate` / `respond` / `embed` |
+| `llm-protocol/http` | Dual-typed transport errors for HTTP backends (0.11.0) |
 
 MCP sampling (`create-message` → `generate`) is [`ai-agent-protocol/mcp`](https://github.com/egao1980/ai-agent-protocol) — **not** here.
 
@@ -109,6 +110,14 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
 **Typed provider errors (0.7.0).** Handlers bind on type: `llm-rate-limited` (429), `llm-overloaded` (503 / 529, or any 5xx that says "overloaded"), `llm-auth-error` (401 / 403) and `llm-not-found` (404) are `llm-http-error`s that also carry `llm-error-provider` / `-url` / `-model`. `make-llm-http-error` is the one status → type mapping backends call (it makes the condition; the backend signals it), with `llm-http-error-class` as its pure half; overflow wording only counts on 400 / 413. `parse-retry-after` reads a `Retry-After` header (seconds or an IMF-fixdate; anything else → NIL, never signals). `llm-transport-error` (`kind` one of `+transport-error-kinds+`, `cause` the original condition) is for requests that got no HTTP answer: retry class `:transient`, except `:canceled`. `transport-error-kind-for` maps an http-protocol condition onto a kind by class name, so llm-protocol stays dependency-free. Auth and not-found are never retried. `make-retry-policy :jitter J` (default 0) turns a backoff delay D into D × (1 − J × R), R from `*retry-random-state*`; a `Retry-After` delay is never jittered.
 
 **Error causes (0.9.0).** Every `llm-error` has a `cause` slot (`:cause` initarg, `llm-error-cause` reader, default NIL): the backend condition it translates. When set, the report ends in ` (cause: …)` unless it already shows it. Backends signal the protocol classes with `:cause` (`make-llm-http-error` takes `:cause` too) instead of defining subclasses to carry it, so callers read the cause with one reader for every backend. `llm-output-error-cause` and `llm-transport-error-cause` read the same slot.
+
+**HTTP transport errors (`llm-protocol/http`, 0.11.0).** For HTTP backends; depends on http-protocol, so core stays dependency-free. `call-with-transport-errors thunk :provider :url :redact` (macro `with-transport-errors`) turns a transport failure inside THUNK into an `llm-transport-error` that is also the cause's http-protocol type: a timeout is `llm-transport-timeout-error`, so both `llm-transport-error` and `http-timeout-error` handlers match. Other errors and `llm-error`s pass through as they are. `without-transport-errors` (`call-without-transport-errors`) shields the caller's own `on-part`. `:redact` scrubs the message (an API key, say).
+
+```lisp
+(asdf:load-system "llm-protocol/http")
+(stack-llm:with-transport-errors (:provider "openai" :url base)
+  (http:request :post url ...))
+```
 
 **Truncated streams.** A streamed response that closes without a terminal signal (no finish reason, end sentinel or completed event) is not a success: backends call `signal-incomplete-response`, which signals `llm-incomplete-response` (an `llm-http-error`, retryable, class `:transient`) carrying the partial response (`llm-incomplete-response-partial`, finish reason `:incomplete`). Restarts: `use-partial-response` (helper `invoke-use-partial-response`) returns the partial response; `use-value` substitutes one; an outer `retry` re-runs the call.
 

@@ -344,6 +344,21 @@
            #:llm-audio-part-p
            #:llm-audio-part-url
            #:llm-audio-part-media-type
-           #:llm-audio-part-data))
+           #:llm-audio-part-data
+           ;; 0.11.0 llm-protocol/http (src/http/transport.lisp)
+           #:llm-transport-http-error
+           #:llm-transport-protocol-error
+           #:llm-transport-connection-error
+           #:llm-transport-incomplete-response
+           #:llm-transport-timeout-error
+           #:llm-transport-tls-error
+           #:llm-transport-canceled
+           #:transport-error-class
+           #:make-transport-error
+           #:call-with-transport-errors
+           #:with-transport-errors
+           #:call-without-transport-errors
+           #:without-transport-errors
+           #:*transport-error-scope*))
 
 (in-package #:llm-protocol)
