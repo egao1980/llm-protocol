@@ -940,9 +940,10 @@ RESERVE tokens are subtracted from the window/budget (completion headroom)."))
   "0.8.0: seconds the default BACKEND-MODEL-INFO keeps a backend's LIST-MODELS
 result. NIL keeps it until CLEAR-MODEL-INFO-CACHE; 0 caches nothing.")
 
-(defvar *model-info-cache* (make-hash-table :test 'eq)
+(defvar *model-info-cache* (make-hash-table :test 'eq #+(or sbcl ecl) :synchronized #+(or sbcl ecl) t)
   "Backend → (universal-time . models): the LIST-MODELS results the default
-BACKEND-MODEL-INFO keeps. A failed listing is never kept.")
+BACKEND-MODEL-INFO keeps. A failed listing is never kept. Synchronized: agent
+runs on several threads look models up at once (ai-agent-protocol#63).")
 
 (defun clear-model-info-cache (&optional backend)
   "Forget the LIST-MODELS result kept for BACKEND, or for every backend."

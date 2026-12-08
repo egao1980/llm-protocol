@@ -113,3 +113,24 @@
       (ok (llm-protocol:llm-audio-part-p back) "part-state round trip")
       (ok (equal "audio/wav" (llm-protocol:llm-audio-part-media-type back)))
       (ok (equal "UklGRg==" (llm-protocol:llm-audio-part-data back))))))
+
+;;; 0.11.1: the cache is written from several agent threads at once
+;;; (ai-agent-protocol#63: "Unsafe concurrent operations on #<HASH-TABLE :TEST EQ>").
+#+sbcl
+(deftest model-info-cache-takes-concurrent-writers
+  (let* ((llm-protocol:*llm-catalog* nil)
+         (errors 0)
+         (lock (sb-thread:make-mutex))
+         (threads
+           (loop repeat 8
+                 collect (sb-thread:make-thread
+                          (lambda ()
+                            (handler-case
+                                (dotimes (i 300)
+                                  (let ((b (%counting-backend
+                                            (llm-protocol:make-llm-model-info :id "m1" :context-window 8))))
+                                    (llm-protocol:context-window b "m1")
+                                    (llm-protocol:clear-model-info-cache b)))
+                              (error () (sb-thread:with-mutex (lock) (incf errors)))))))))
+    (mapc #'sb-thread:join-thread threads)
+    (ok (zerop errors) "no thread saw a broken table")))
