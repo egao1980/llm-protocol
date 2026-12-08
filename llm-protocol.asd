@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.10.0"
+  :version "0.11.0"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "egao1980"
   :license "MIT"
@@ -8,7 +8,8 @@
                (:ci (:with ("llm-protocol/capability"
                             "llm-protocol/schema"
                             "llm-protocol/router"
-                            "llm-protocol/telemetry"))))
+                            "llm-protocol/telemetry"
+                            "llm-protocol/http"))))
   :serial t
   :pathname "src"
   :components ((:file "package")
@@ -66,12 +67,24 @@
   :components ((:file "instrument"))
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
+(defsystem "llm-protocol/http"
+  :version "0.1.0"
+  :description "Dual-typed transport errors (llm-transport-error + http-protocol type) for HTTP backends"
+  :author "egao1980"
+  :license "MIT"
+  :depends-on ((:version "llm-protocol" "0.11.0") (:version "http-protocol" "0.4.3"))
+  :pathname "src/http"
+  :serial t
+  :components ((:file "transport"))
+  :in-order-to ((test-op (test-op "llm-protocol/tests"))))
+
 (defsystem "llm-protocol/tests"
   :depends-on ("llm-protocol"
                "llm-protocol/capability"
                "llm-protocol/schema"
                "llm-protocol/router"
                "llm-protocol/telemetry"
+               "llm-protocol/http"
                "rove")
   :pathname "tests"
   :serial t
@@ -88,7 +101,8 @@
                (:file "parts-test")
                (:file "release-080-test")
                (:file "release-090-test")
-               (:file "release-0100-test"))
+               (:file "release-0100-test")
+               (:file "http-transport-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
