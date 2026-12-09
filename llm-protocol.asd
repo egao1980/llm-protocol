@@ -1,7 +1,7 @@
 (defsystem "llm-protocol"
   :version "0.11.1"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ()
   :properties (:cl-repo
@@ -25,7 +25,7 @@
 (defsystem "llm-protocol/capability"
   :version "0.3.0"
   :description "capability-protocol :llm-generation / :llm-embeddings adapters over llm-protocol"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "llm-protocol" "0.5.0") (:version "capability-protocol" "0.3.0"))
   :serial t
@@ -36,7 +36,7 @@
 (defsystem "llm-protocol/schema"
   :version "0.1.0"
   :description "schema-protocol + schema-protocol-json structured output for llm-protocol"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("llm-protocol" "schema-protocol" "schema-protocol-json"
                "json-protocol" "json-backend-jzon")
@@ -48,7 +48,7 @@
 (defsystem "llm-protocol/router"
   :version "0.5.0"
   :description "CLOS routing policies (fallback / budget / latency) over llm-protocol"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "llm-protocol" "0.10.0"))
   :pathname "src/router"
@@ -59,7 +59,7 @@
 (defsystem "llm-protocol/telemetry"
   :version "0.4.0"
   :description "GenAI semconv spans for llm-protocol generate/respond/embed"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "llm-protocol" "0.10.0") "telemetry-protocol")
   :pathname "src/telemetry"
@@ -70,7 +70,7 @@
 (defsystem "llm-protocol/http"
   :version "0.1.0"
   :description "Dual-typed transport errors (llm-transport-error + http-protocol type) for HTTP backends"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "llm-protocol" "0.11.0") (:version "http-protocol" "0.4.3"))
   :pathname "src/http"
