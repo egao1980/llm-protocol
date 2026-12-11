@@ -359,6 +359,7 @@
            #:with-transport-errors
            #:call-without-transport-errors
            #:without-transport-errors
-           #:*transport-error-scope*))
+           #:*transport-error-scope*
+           #:llm-finish-reason))
 
 (in-package #:llm-protocol)

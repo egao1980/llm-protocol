@@ -121,6 +121,8 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
 
 **Truncated streams.** A streamed response that closes without a terminal signal (no finish reason, end sentinel or completed event) is not a success: backends call `signal-incomplete-response`, which signals `llm-incomplete-response` (an `llm-http-error`, retryable, class `:transient`) carrying the partial response (`llm-incomplete-response-partial`, finish reason `:incomplete`). Restarts: `use-partial-response` (helper `invoke-use-partial-response`) returns the partial response; `use-value` substitutes one; an outer `retry` re-runs the call.
 
+**Finish reasons (0.12.0).** `llm-finish-reason` (exported): `:stop` `:length` `:tool-use` `:content-filter` `:compaction` `:refusal` (the provider declined) `:pause-turn` (a server tool loop paused; send the turn back) `:incomplete`.
+
 **Streams and retries (0.10.0).** Once a streaming call has passed a part to `on-part`, nothing retries it on its own: `auto-retry` / `with-auto-retry` and `call-with-retry-policy` decline, so the caller never gets the same parts twice. Failures before the first part retry as before. The `retry` restart is still there; invoking it yourself re-runs the call and its parts.
 
 **The `retry` restart** that `with-llm-restarts` and `call-with-retry-policy` establish is `llm-protocol:retry` (exported since 0.8.0), next to the standard `use-value`. A handler can name it directly (`(invoke-restart 'stack-llm:retry)`), and a package that `:use`s llm-protocol gets the same symbol, not a restart of its own name. `invoke-retry` is the helper.

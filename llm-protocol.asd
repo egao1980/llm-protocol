@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.11.1"
+  :version "0.12.0"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "Nikolai Matiushev"
   :license "MIT"
