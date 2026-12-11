@@ -9,9 +9,15 @@
 
 (deftype llm-finish-reason ()
   '(member :stop :length :tool-use :content-filter :compaction
-            ;; The stream closed before the provider sent a terminal signal;
-            ;; set on the partial response of LLM-INCOMPLETE-RESPONSE.
-            :incomplete))
+    ;; The provider declined to answer (Anthropic stop_reason
+    ;; "refusal"); 0.12.0.
+    :refusal
+    ;; A server-side tool loop paused; send the turn back to go on
+    ;; (Anthropic "pause_turn"); 0.12.0.
+    :pause-turn
+    ;; The stream closed before the provider sent a terminal signal;
+    ;; set on the partial response of LLM-INCOMPLETE-RESPONSE.
+    :incomplete))
 
 (defclass llm-part () ()
   (:documentation "One content block. Subclass, do not hang extra meaning on TEXT."))

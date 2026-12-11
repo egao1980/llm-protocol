@@ -27,6 +27,20 @@
         (ok (eq :assistant (llm-protocol:llm-turn-role turn)))
         (ok (equal "yo" (llm-protocol:turn-text turn)))))))
 
+(deftest finish-reasons-include-refusal-and-pause-turn
+  ;; 0.12.0: llm-protocol-anthropic#19
+  (ok (typep :refusal 'llm-protocol:llm-finish-reason))
+  (ok (typep :pause-turn 'llm-protocol:llm-finish-reason))
+  (ng (typep :nope 'llm-protocol:llm-finish-reason))
+  (ok (eq :refusal (llm-protocol:llm-response-finish-reason
+                    (llm-protocol:make-llm-response :finish-reason :refusal)))))
+
+(deftest redacted-thinking-part-state-round-trips
+  (let* ((p (llm-protocol:make-llm-thinking-part :text "ENC" :signature :redacted))
+         (back (llm-protocol:part-from-state (llm-protocol:part-state p))))
+    (ok (string= "ENC" (llm-protocol:llm-thinking-part-text back)))
+    (ok (eq :redacted (llm-protocol:llm-thinking-part-signature back)))))
+
 (defun %summary-backend (&optional (summary "SUM"))
   (llm-protocol:make-mock-llm-backend
    :compactor (lambda (turns &key instructions)
