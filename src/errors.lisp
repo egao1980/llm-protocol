@@ -288,12 +288,15 @@ response\" is :RESET. The report is rendered only when a rule reads it."
 (defun jittered-delay (delay jitter)
   "DELAY x (1 - JITTER x R), R from (RANDOM 1.0d0 *RETRY-RANDOM-STATE*), so the
 result is in (DELAY x (1 - JITTER), DELAY]. JITTER 0 returns DELAY itself and
-draws nothing. RETRY-DELAY calls it for backoff delays only."
+draws nothing. RETRY-DELAY calls it for backoff delays only. A NIL
+*RETRY-RANDOM-STATE* is seeded here, at first use (0.12.1)."
   (check-type delay (real 0 *))
   (check-type jitter (real 0 1))
   (if (zerop jitter)
       delay
-      (* delay (- 1 (* jitter (random 1.0d0 *retry-random-state*))))))
+      (let ((state (or *retry-random-state*
+                       (setf *retry-random-state* (make-random-state t)))))
+        (* delay (- 1 (* jitter (random 1.0d0 state)))))))
 
 (defmethod llm-retry-class ((condition llm-rate-limited))
   "Retryable unless an explicit :RETRYABLE-P NIL says otherwise (the 0.5

@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.12.0"
+  :version "0.12.1"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -46,11 +46,11 @@
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
 (defsystem "llm-protocol/router"
-  :version "0.5.0"
+  :version "0.5.1"
   :description "CLOS routing policies (fallback / budget / latency) over llm-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "llm-protocol" "0.10.0"))
+  :depends-on ((:version "llm-protocol" "0.12.1"))
   :pathname "src/router"
   :serial t
   :components ((:file "router"))
@@ -102,7 +102,8 @@
                (:file "release-080-test")
                (:file "release-090-test")
                (:file "release-0100-test")
-               (:file "http-transport-test"))
+               (:file "http-transport-test")
+               (:file "release-0121-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

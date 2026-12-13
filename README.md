@@ -125,6 +125,8 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
 
 **Streams and retries (0.10.0).** Once a streaming call has passed a part to `on-part`, nothing retries it on its own: `auto-retry` / `with-auto-retry` and `call-with-retry-policy` decline, so the caller never gets the same parts twice. Failures before the first part retry as before. The `retry` restart is still there; invoking it yourself re-runs the call and its parts.
 
+**Retry follow-ups (0.12.1).** `auto-retry` / `with-auto-retry` also retry an `llm-transport-error` (connect, reset, TLS, timeout); `:canceled` is never retried. The router does not fall back to the next candidate on a `:canceled` transport error. `*retry-random-state*` starts as NIL and is seeded at the first jittered draw, so processes started from one saved image draw different jitter.
+
 **The `retry` restart** that `with-llm-restarts` and `call-with-retry-policy` establish is `llm-protocol:retry` (exported since 0.8.0), next to the standard `use-value`. A handler can name it directly (`(invoke-restart 'stack-llm:retry)`), and a package that `:use`s llm-protocol gets the same symbol, not a restart of its own name. `invoke-retry` is the helper.
 
 ```lisp
