@@ -87,7 +87,7 @@
   "sha256:b1becd1890f5f49748df161403e5f83f3c8c89488168ddec6dd966d0178ba69a"
   :registry "https://ghcr.io")
  (:system "serdes-protocol" :version "0.4.0" :index-digest
-  "sha256:46238158d11fedc13cd6956047eb6fa205ebbba86653d815aaba3ffec493a427"
+  "sha256:f3081a32cb5198f7488e0065d93812d2ff2d0bf501d6088b97dec776d857eb87"
   :registry "https://ghcr.io")
  (:system "split-sequence" :version "2.0.1" :index-digest
   "sha256:85f6207830083e9fb77b543d57f74e6babfdcef52fa6544bf7154d652c5c72c4"
@@ -116,4 +116,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("llm-protocol.asd"
-   "sha256:cccba264857b3f5851d8691238573929df8661248e0f357aad0250fbd2060186")))
+   "sha256:d337fd2b6fe36e910b0dbdd592296a3485491b328c6cb24dcb1b6e302a9ab028")))

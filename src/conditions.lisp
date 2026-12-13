@@ -220,8 +220,10 @@ Retry-After delay is never jittered. 0 (the default) keeps 0.6 delays."))
                                :overloaded-factor overloaded-factor
                                :jitter jitter))
 
-(defvar *retry-random-state* (make-random-state t)
-  "0.7.0: the random state RETRY-DELAY draws jitter from. Tests bind a fixed one.")
+(defvar *retry-random-state* nil
+  "0.7.0: the random state RETRY-DELAY draws jitter from. Tests bind a fixed one.
+0.12.1: NIL until the first jittered draw, which seeds a fresh state, so
+processes started from one saved image draw different jitter.")
 
 (defvar *retry-policy* (make-retry-policy)
   "Default policy for CALL-WITH-RETRY-POLICY and the ai-agent generate step.")
@@ -357,13 +359,17 @@ when a streaming candidate fails after parts reached ON-PART (0.10.0)."
     (when r (invoke-restart r))))
 
 (defun auto-retry (condition)
-  "HANDLER-BIND: RETRY only when LLM-HTTP-ERROR-RETRYABLE-P.
+  "HANDLER-BIND: RETRY when CONDITION is retryable: an LLM-HTTP-ERROR with
+   LLM-HTTP-ERROR-RETRYABLE-P, or another LLM-ERROR whose LLM-RETRY-CLASS is
+   :TRANSIENT (an LLM-TRANSPORT-ERROR other than :CANCELED, 0.12.1).
    Decline (return) when the error is not retryable so outer handlers run.
    Declines too once a streaming call has passed a part to ON-PART (0.10.0):
    a retry would deliver the parts again."
-  (when (and (typep condition 'llm-http-error)
+  (when (and (typep condition 'llm-error)
+             (if (typep condition 'llm-http-error)
+                 (llm-http-error-retryable-p condition)
+                 (eq :transient (llm-retry-class condition)))
              (not (%stream-parts-delivered-p))
-             (llm-http-error-retryable-p condition)
              (find-restart 'retry condition))
     (invoke-retry condition)))
 
@@ -374,7 +380,7 @@ when a streaming candidate fails after parts reached ON-PART (0.10.0)."
     (invoke-ignore-output condition)))
 
 (defmacro with-auto-retry (&body body)
-  `(handler-bind ((llm-http-error #'auto-retry))
+  `(handler-bind ((llm-error #'auto-retry))
      (with-llm-restarts ,@body)))
 
 (defmacro with-auto-ignore-output (&body body)
