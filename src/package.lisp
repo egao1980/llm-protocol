@@ -360,6 +360,12 @@
            #:call-without-transport-errors
            #:without-transport-errors
            #:*transport-error-scope*
-           #:llm-finish-reason))
+           #:llm-finish-reason
+           #:*retry-sleep-function*
+           #:*image-part-tokens*
+           #:*audio-part-tokens*
+           #:llm-usage-cost
+           #:llm-model-info-cache-read-price
+           #:llm-model-info-cache-write-price))
 
 (in-package #:llm-protocol)

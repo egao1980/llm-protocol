@@ -677,24 +677,49 @@ CLOS designators need llm-protocol/schema.")
                          (or raw-text "")
                          (%schema-hint schema))))))
 
+(defun %tool-call-response-p (response)
+  "RESPONSE asks for tool calls (has some, or finished with :TOOL-USE)."
+  (and response
+       (or (llm-response-tool-calls response)
+           (eq :tool-use (llm-response-finish-reason response)))
+       t))
+
+(defun %add-usage (a b)
+  "LLM-USAGE with the counts of A and B added (NIL + NIL stays NIL)."
+  (cond
+    ((null a) b)
+    ((null b) a)
+    (t (flet ((sum (reader)
+                (let ((x (funcall reader a))
+                      (y (funcall reader b)))
+                  (and (or x y) (+ (or x 0) (or y 0))))))
+         (make-llm-usage :input-tokens (sum #'llm-usage-input-tokens)
+                         :output-tokens (sum #'llm-usage-output-tokens)
+                         :total-tokens (sum #'llm-usage-total-tokens)
+                         :cache-read-tokens (sum #'llm-usage-cache-read-tokens)
+                         :cache-write-tokens (sum #'llm-usage-cache-write-tokens))))))
+
 (defun %repair-structured-output (backend payload args settings response policy)
-  "Apply remaining repair steps. Returns RESPONSE or the repair GENERATE result."
+  "Apply remaining repair steps. Returns RESPONSE or the repair GENERATE result;
+the latter carries the usage of both requests (0.13.0)."
   (let ((schema (llm-settings-output settings)))
     (when (eq policy :repair)
       (let* ((raw (or (llm-response-text response) ""))
              (*%structured-output-repairing* t)
              (repaired
-              (generate backend (%repair-turns payload raw schema)
-                        :model (getf args :model)
-                        :settings settings
-                        :tools (getf args :tools)
-                        :tool-choice (getf args :tool-choice)
-                        :output schema
-                        :output-repair :fallback)))
+               (generate backend (%repair-turns payload raw schema)
+                         :model (getf args :model)
+                         :settings settings
+                         :tools (getf args :tools)
+                         :tool-choice (getf args :tool-choice)
+                         :output schema
+                         :output-repair :fallback)))
+        (when (and repaired (null (llm-response-output repaired)))
+          (%attach-structured-output repaired settings :relaxed t :on-error :decline))
         (when (and repaired (llm-response-output repaired))
-          (return-from %repair-structured-output repaired))
-        (%attach-structured-output repaired settings :relaxed t :on-error :decline)
-        (when (and repaired (llm-response-output repaired))
+          (setf (llm-response-usage repaired)
+                (%add-usage (llm-response-usage response)
+                            (llm-response-usage repaired)))
           (return-from %repair-structured-output repaired))))
     (when (member policy '(:repair :relaxed) :test #'eq)
       (%attach-structured-output response settings :relaxed t :on-error :decline)
@@ -791,13 +816,17 @@ handlers can tell whether a part already reached the caller (llm-protocol#28)."
            (policy (%effective-repair-policy effective))
            (on-error (if (eq policy :signal) :signal :decline))
            (r (apply fn backend payload :settings effective pass)))
-      (%attach-structured-output r effective :on-error on-error)
-      (when (and (not *%structured-output-repairing*)
-                 effective
-                 (llm-settings-output effective)
-                 (null (and r (llm-response-output r)))
-                 (not (eq policy :signal)))
-        (setf r (%repair-structured-output backend payload args effective r policy)))
+      ;; 0.13.0 (#35): a tool-call turn carries no structured output; parsing or
+      ;; repairing it would replace the tool calls.
+      (unless (%tool-call-response-p r)
+        (%attach-structured-output r effective :on-error on-error)
+        (when (and (not *%structured-output-repairing*)
+                   effective
+                   (llm-settings-output effective)
+                   (null (and r (llm-response-output r)))
+                   (not (eq policy :signal))
+                   (member (llm-response-finish-reason r) '(nil :stop)))
+          (setf r (%repair-structured-output backend payload args effective r policy))))
       r)))
 
 (defmethod generate :around ((backend llm-backend) turns &rest args
@@ -1027,6 +1056,23 @@ in backends (llama.cpp native; HTTP backends can calibrate from LLM-USAGE)."))
 (defmethod count-tokens (backend (thing llm-tool-result-part))
   (count-tokens backend (or (llm-tool-result-part-content thing) "")))
 
+(defvar *image-part-tokens* 1600
+  "0.13.0: COUNT-TOKENS estimate for one LLM-IMAGE-PART (about what a large
+image costs on the main providers). Backends with exact counts override
+COUNT-TOKENS.")
+
+(defvar *audio-part-tokens* 1500
+  "0.13.0: COUNT-TOKENS estimate for one LLM-AUDIO-PART (about a minute of
+audio). Backends with exact counts override COUNT-TOKENS.")
+
+(defmethod count-tokens (backend (thing llm-image-part))
+  (declare (ignore backend))
+  *image-part-tokens*)
+
+(defmethod count-tokens (backend (thing llm-audio-part))
+  (declare (ignore backend))
+  *audio-part-tokens*)
+
 (defmethod count-tokens (backend (thing llm-part))
   (let ((tx (part-text thing)))
     (if (and tx (plusp (length tx)))
@@ -1111,32 +1157,44 @@ one (0.8.0)."))
       (when window
         (max 0 (- window reserve))))))
 
-(defun %drop-oldest-non-system (turns)
-  (let ((dropped nil))
-    (loop for turn in turns
-          if (and (not dropped)
-                  (not (eq (llm-turn-role turn) :system)))
-            do (setf dropped t)
-          else
-            collect turn)))
+(defun %drop-oldest-unit (turns keep)
+  "TURNS without their oldest non-system turn and the :TOOL turns right after
+it (its tool results, or results whose call is gone), so the kept turns never
+open with a :TOOL turn. KEEP (a turn) is never dropped.
+→ (values new-turns dropped-p)."
+  (let* ((non-sys (remove :system turns :key #'llm-turn-role))
+         (first-turn (first non-sys)))
+    (if (or (null first-turn) (eq first-turn keep))
+        (values turns nil)
+        (let ((gone (cons first-turn
+                          (loop for turn in (rest non-sys)
+                                while (eq :tool (llm-turn-role turn))
+                                collect turn))))
+          (values (remove-if (lambda (turn) (member turn gone :test #'eq)) turns)
+                  t)))))
 
 (defgeneric fit-turns (turns backend &key policy model)
-  (:documentation "Trim oldest non-system turns until COUNT-TOKENS fits the budget.
-Keep all :system turns. POLICY is an integer token budget or TOKEN-FIT-POLICY
-(:reserve subtracted from CONTEXT-WINDOW or :max-tokens). NIL policy uses
-CONTEXT-WINDOW; NIL window leaves TURNS unchanged."))
+  (:documentation "Trim the oldest non-system turns until COUNT-TOKENS fits the budget.
+Keep all :system turns. 0.13.0: an assistant turn goes together with the
+:TOOL turns after it, the kept turns never open with a :TOOL turn, and the
+newest :USER turn is always kept (the result may then stay over budget).
+POLICY is an integer token budget or TOKEN-FIT-POLICY (:reserve subtracted
+from CONTEXT-WINDOW or :max-tokens). NIL policy uses CONTEXT-WINDOW; NIL
+window leaves TURNS unchanged."))
 
 (defmethod fit-turns (turns (backend null) &key policy model)
   (fit-turns turns (%ensure-backend) :policy policy :model model))
 
 (defmethod fit-turns (turns backend &key policy model)
-  (let ((kept (copy-list (coerce-turns turns)))
-        (budget (%token-budget backend policy model)))
+  (let* ((kept (copy-list (coerce-turns turns)))
+         (budget (%token-budget backend policy model))
+         (keep (find :user kept :key #'llm-turn-role :from-end t)))
     (if (null budget)
         kept
-        (loop while (and (> (count-tokens backend kept) budget)
-                         (find-if (lambda (turn)
-                                    (not (eq (llm-turn-role turn) :system)))
-                                  kept))
-              do (setf kept (%drop-oldest-non-system kept))
+        (loop while (> (count-tokens backend kept) budget)
+              do (multiple-value-bind (next dropped-p)
+                     (%drop-oldest-unit kept keep)
+                   (if dropped-p
+                       (setf kept next)
+                       (return kept)))
               finally (return kept)))))

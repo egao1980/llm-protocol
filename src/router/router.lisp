@@ -154,25 +154,18 @@ Cost uses LLM-MODEL-INFO INPUT-PRICE / OUTPUT-PRICE as USD per 1M tokens."))
         (setf (gethash scope table) (make-instance '%scope-usage)))))
 
 (defun %usage-tokens (usage)
-  (or (and usage (llm-usage-total-tokens usage))
-      (and usage
-           (+ (or (llm-usage-input-tokens usage) 0)
-              (or (llm-usage-output-tokens usage) 0)))
-      0))
-
-(defun %model-prices (backend model)
-  (let ((info (%lookup-model-info backend model)))
-    (values (and (llm-model-info-p info) (llm-model-info-input-price info))
-            (and (llm-model-info-p info) (llm-model-info-output-price info)))))
+  "TOTAL-TOKENS, else the whole prompt (cache read and write included, 0.13.0)
+plus the output."
+  (cond
+    ((null usage) 0)
+    ((llm-usage-total-tokens usage))
+    (t (+ (llm-usage-prompt-tokens usage)
+          (or (llm-usage-output-tokens usage) 0)))))
 
 (defun %usage-cost (usage backend model)
-  "USD from USAGE using per-1M INPUT-PRICE / OUTPUT-PRICE."
-  (multiple-value-bind (in-price out-price)
-      (%model-prices backend model)
-    (let ((in (or (and usage (llm-usage-input-tokens usage)) 0))
-          (out (or (and usage (llm-usage-output-tokens usage)) 0)))
-      (+ (* in (/ (or in-price 0) 1000000.0d0))
-         (* out (/ (or out-price 0) 1000000.0d0))))))
+  "USD from USAGE (LLM-USAGE-COST: input, output and cached prompt tokens), 0
+when the model has no prices."
+  (or (llm-usage-cost usage (%lookup-model-info backend model)) 0))
 
 (defun %over-budget-p (budget used-tokens used-cost)
   (or (and (llm-budget-max-tokens budget)
@@ -327,43 +320,50 @@ candidate exists), so the caller decides (llm-protocol#28)."
          (unless backend
            (error 'llm-missing-backend
                   :message "llm router has no backend for this request"))
-         (handler-case
-             (let ((result (funcall fn backend
-                                    (or forced-model
-                                        (route-request-model request))
-                                    attempt-on-part)))
-               (record-latency policy backend
-                               (float (/ (- (get-internal-real-time) start)
-                                         internal-time-units-per-second)
-                                      1.0d0))
-               (record-usage policy scope (%result-usage result)
-                             :backend backend
-                             :model (or forced-model
-                                        (route-request-model request)
-                                        (and (llm-response-p result)
-                                             (llm-response-model result))
-                                        (and (llm-embed-result-p result)
-                                             (llm-embed-result-model result))))
-               (return-from %router-dispatch result))
-           (llm-error (c)
-             (let ((next (remove backend remaining :count 1 :test #'eq)))
-               (cond
-                 ((not (and (%has-fallback-chain policy)
-                            (%fallback-worthy-p c)
-                            next
-                            (not (eq next remaining))))
-                  (error c))
-                 ((not delivered)
-                  (setf remaining next
-                        forced nil)
-                  (go :next))
-                 (t
-                  (restart-case (error c)
-                    (use-next-backend ()
-                      :report "Run the request on the next backend (parts from this one were already delivered)"
-                      (setf remaining next
-                            forced nil)
-                      (go :next))))))))))))
+         (let* ((next (remove backend remaining :count 1 :test #'eq))
+                (can-advance (and (%has-fallback-chain policy)
+                                  next
+                                  (not (eq next remaining)))))
+           ;; 0.13.0 (#38): HANDLER-BIND, not HANDLER-CASE. Fall back by a non-local
+           ;; exit only when fallback applies; otherwise decline, so the original
+           ;; signal reaches the caller with the candidate's restarts still active.
+           (restart-case
+               (handler-bind ((llm-error
+                                (lambda (c)
+                                  (when (and can-advance
+                                             (not delivered)
+                                             (%fallback-worthy-p c))
+                                    (setf remaining next
+                                          forced nil)
+                                    (go :next)))))
+                 (let ((result (funcall fn backend
+                                        (or forced-model
+                                            (route-request-model request))
+                                        attempt-on-part)))
+                   (record-latency policy backend
+                                   (float (/ (- (get-internal-real-time) start)
+                                             internal-time-units-per-second)
+                                          1.0d0))
+                   (record-usage policy scope (%result-usage result)
+                                 :backend backend
+                                 :model (or forced-model
+                                            (route-request-model request)
+                                            (and (llm-response-p result)
+                                                 (llm-response-model result))
+                                            (and (llm-embed-result-p result)
+                                                 (llm-embed-result-model result))))
+                   (return-from %router-dispatch result)))
+             (use-next-backend ()
+               :report "Run the request on the next backend (parts from this one were already delivered)"
+               :test (lambda (c)
+                       (and can-advance
+                            delivered
+                            (or (null c)
+                                (and (typep c 'llm-error)
+                                     (%fallback-worthy-p c)))))
+               (setf remaining next
+                     forced nil)
+               (go :next))))))))
 
 (defmethod backend-model ((backend llm-router-backend))
   (let ((b (%router-select backend)))

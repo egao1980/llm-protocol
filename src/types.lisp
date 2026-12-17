@@ -272,15 +272,45 @@ apart (Anthropic); LLM-USAGE-PROMPT-TOKENS adds them back."))
                 :documentation "USD per 1M input tokens, or NIL.")
    (output-price :initarg :output-price :accessor llm-model-info-output-price
                  :initform nil
-                 :documentation "USD per 1M output tokens, or NIL.")))
+                 :documentation "USD per 1M output tokens, or NIL.")
+   (cache-read-price :initarg :cache-read-price
+                     :accessor llm-model-info-cache-read-price :initform nil
+                     :documentation "0.13.0: USD per 1M prompt tokens read from the
+provider's cache, or NIL (then priced as input).")
+   (cache-write-price :initarg :cache-write-price
+                      :accessor llm-model-info-cache-write-price :initform nil
+                      :documentation "0.13.0: USD per 1M prompt tokens written to the
+provider's cache, or NIL (then priced as input).")))
 
-(defun make-llm-model-info (&key id owned-by context-window input-price output-price)
+(defun make-llm-model-info (&key id owned-by context-window input-price output-price
+                              cache-read-price cache-write-price)
   (make-instance 'llm-model-info :id id :owned-by owned-by
-                 :context-window context-window
-                 :input-price input-price :output-price output-price))
+                                 :context-window context-window
+                                 :input-price input-price :output-price output-price
+                                 :cache-read-price cache-read-price
+                                 :cache-write-price cache-write-price))
 
 (defun llm-model-info-p (x)
   (typep x 'llm-model-info))
+
+(defun llm-usage-cost (usage info)
+  "0.13.0: USD USAGE costs at INFO's prices (an LLM-MODEL-INFO, per 1M tokens):
+input, output, cache read and cache write tokens. A cache price that is NIL
+counts those tokens at the input price. NIL when INFO has no input or output
+price."
+  (when (and (llm-model-info-p info)
+             (or (llm-model-info-input-price info)
+                 (llm-model-info-output-price info)))
+    (let* ((in-price (or (llm-model-info-input-price info) 0))
+           (rows (list (cons (and usage (llm-usage-input-tokens usage)) in-price)
+                       (cons (and usage (llm-usage-output-tokens usage))
+                             (or (llm-model-info-output-price info) 0))
+                       (cons (and usage (llm-usage-cache-read-tokens usage))
+                             (or (llm-model-info-cache-read-price info) in-price))
+                       (cons (and usage (llm-usage-cache-write-tokens usage))
+                             (or (llm-model-info-cache-write-price info) in-price)))))
+      (loop for (tokens . price) in rows
+            sum (* (or tokens 0) (/ price 1000000.0d0))))))
 
 (defclass llm-embedding ()
   ((vector :initarg :vector :accessor llm-embedding-vector :initform #())

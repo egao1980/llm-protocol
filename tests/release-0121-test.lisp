@@ -21,8 +21,9 @@
     (if retried
         (progn
           (ok (equal "ok" (llm-protocol:llm-response-text
-                           (llm-protocol:with-auto-retry
-                             (llm-protocol:generate b "hi")))))
+                           (let ((llm-protocol:*retry-sleep-function* (lambda (s) (declare (ignore s)))))
+                             (llm-protocol:with-auto-retry
+                               (llm-protocol:generate b "hi"))))))
           (ok (= 2 (car n))))
         (progn
           (ok (signals (llm-protocol:with-auto-retry (llm-protocol:generate b "hi"))

@@ -23,38 +23,29 @@ no usage metric: the innermost span does, once (llm-protocol#25).")
   (or (%model-id model)
       (ignore-errors (backend-model backend))))
 
-(defun %telemetry-model-prices (backend model)
-  "→ (values input-price output-price). USD per 1M tokens.
+(defun %telemetry-price-info (backend model)
+  "The LLM-MODEL-INFO whose prices cost MODEL's usage, or NIL.
    LIST-MODELS wins when it has prices; otherwise the provider-catalog
    price table (*LLM-CATALOG* / REGISTER-PROVIDER :models)."
   (let ((info (%lookup-model-info backend model)))
-    (let ((in (and (llm-model-info-p info) (llm-model-info-input-price info)))
-          (out (and (llm-model-info-p info) (llm-model-info-output-price info))))
-      (if (or in out)
-          (values in out)
-          (let* ((id (or (and (llm-model-info-p info) (llm-model-info-id info))
-                         (%telemetry-request-model backend model)))
-                 (prov (and *llm-catalog*
-                            (%provider-for-backend *llm-catalog* backend)))
-                 (cinfo (and prov id
-                             (find-if (lambda (m)
-                                        (and (llm-model-info-p m)
-                                             (equal (llm-model-info-id m) id)))
-                                      (llm-provider-models prov)))))
-            (values (and (llm-model-info-p cinfo)
-                         (llm-model-info-input-price cinfo))
-                    (and (llm-model-info-p cinfo)
-                         (llm-model-info-output-price cinfo))))))))
+    (if (and (llm-model-info-p info)
+             (or (llm-model-info-input-price info)
+                 (llm-model-info-output-price info)))
+        info
+        (let* ((id (or (and (llm-model-info-p info) (llm-model-info-id info))
+                       (%telemetry-request-model backend model)))
+               (prov (and *llm-catalog*
+                          (%provider-for-backend *llm-catalog* backend))))
+          (and prov id
+               (find-if (lambda (m)
+                          (and (llm-model-info-p m)
+                               (equal (llm-model-info-id m) id)))
+                        (llm-provider-models prov)))))))
 
 (defun %telemetry-usage-cost (usage backend model)
-  "USD from USAGE × per-1M INPUT-PRICE / OUTPUT-PRICE. NIL when no price."
-  (multiple-value-bind (in-price out-price)
-      (%telemetry-model-prices backend model)
-    (when (or in-price out-price)
-      (let ((in (or (and usage (llm-usage-input-tokens usage)) 0))
-            (out (or (and usage (llm-usage-output-tokens usage)) 0)))
-        (+ (* in (/ (or in-price 0) 1000000.0d0))
-           (* out (/ (or out-price 0) 1000000.0d0)))))))
+  "USD from USAGE (LLM-USAGE-COST: input, output and cached prompt tokens).
+NIL when no price."
+  (llm-usage-cost usage (%telemetry-price-info backend model)))
 
 (defun %telemetry-usage (result)
   (cond
