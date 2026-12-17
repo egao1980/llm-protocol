@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.13.0"
+  :version "0.14.0"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -104,7 +104,8 @@
                (:file "release-0100-test")
                (:file "http-transport-test")
                (:file "release-0121-test")
-               (:file "release-0130-test"))
+               (:file "release-0130-test")
+               (:file "release-0140-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

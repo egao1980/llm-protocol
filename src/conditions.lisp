@@ -329,11 +329,20 @@ Also establishes a RETRY restart (no wait) for outer handlers."
 (defmacro with-llm-restarts (&body body)
   `(call-with-llm-restarts (lambda () ,@body)))
 
-(defun %invoke-retry ()
+(defun invoke-outer-retry ()
+  "Invoke the innermost active RETRY restart (WITH-LLM-RESTARTS,
+CALL-WITH-RETRY-POLICY). For a backend's own RETRY restart body: re-run the
+whole operation from the outside. Unlike INVOKE-RETRY, which returns NIL when
+no RETRY is active, this signals LLM-ERROR."
   (let ((r (find-restart 'retry)))
     (if r
         (invoke-restart r)
-        (error "RETRY restart not active; wrap the call in WITH-LLM-RESTARTS"))))
+        (error 'llm-error
+               :message "RETRY restart not active; wrap the call in WITH-LLM-RESTARTS"))))
+
+(defun %invoke-retry ()
+  "Old internal name of INVOKE-OUTER-RETRY (0.14.0)."
+  (invoke-outer-retry))
 
 (defun invoke-retry (&optional condition)
   (let ((r (find-restart 'retry condition)))

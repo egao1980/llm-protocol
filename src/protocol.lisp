@@ -35,13 +35,19 @@ capability-protocol: CAPABILITY-SUPPORTED-P on a catalogue (see llm-protocol/cap
   (:method ((backend null) feature)
     (backend-supports-p (%ensure-backend) feature)))
 
-(defun %as-list (seq)
+(defun as-list (seq)
+  "SEQ as a list: a JSON array (vector) → its elements, a list → itself,
+NIL → NIL, a string or any other scalar → a one-element list."
   (cond
     ((null seq) nil)
     ((stringp seq) (list seq))
     ((vectorp seq) (coerce seq 'list))
     ((listp seq) seq)
     (t (list seq))))
+
+(defun %as-list (seq)
+  "Old internal name of AS-LIST; published backends still call it (0.14.0)."
+  (as-list seq))
 
 (defun %gref (obj key &optional default)
   (cond
@@ -61,22 +67,34 @@ capability-protocol: CAPABILITY-SUPPORTED-P on a catalogue (see llm-protocol/cap
     (t default)))
 
 (defun %keywordize (x)
+  "X (string or symbol) as an existing keyword, or NIL. Never interns: a name
+from outside (JSON type, key, role) that no keyword has stays unknown (#42)."
   (cond
     ((null x) nil)
     ((keywordp x) x)
-    ((symbolp x) (intern (string-upcase (symbol-name x)) :keyword))
+    ((symbolp x) (values (find-symbol (string-upcase (symbol-name x)) :keyword)))
     ((stringp x)
-     (intern (string-upcase (substitute #\- #\_ x)) :keyword))
+     (values (find-symbol (string-upcase (substitute #\- #\_ x)) :keyword)))
     (t nil)))
 
-(defun %role (x)
-  (let ((r (%keywordize (if (stringp x) x x))))
+(defun coerce-role (x)
+  "Role X (a string such as \"assistant\", or a keyword) → the LLM-TURN role:
+:SYSTEM, :USER, :ASSISTANT or :TOOL. \"function\" → :TOOL; anything else,
+NIL included, → :USER."
+  (let ((r (%keywordize x)))
     (cond
       ((member r '(:system :user :assistant :tool)) r)
       ((eq r :function) :tool)
       (t :user))))
 
-(defun %content-text (content)
+(defun %role (x)
+  "Old internal name of COERCE-ROLE (0.14.0)."
+  (coerce-role x))
+
+(defun content-text (content)
+  "Text of CONTENT: a string, an LLM-TEXT-PART, a content item (hash table or
+plist with \"text\" / \"content\", as in MCP and OpenAI messages), or a vector or
+list of these (texts concatenated). NIL → \"\"."
   (cond
     ((null content) "")
     ((stringp content) content)
@@ -87,11 +105,15 @@ capability-protocol: CAPABILITY-SUPPORTED-P on a catalogue (see llm-protocol/cap
      (or (getf content :text) (getf content :content) ""))
     ((or (vectorp content) (listp content))
      (with-output-to-string (s)
-       (dolist (part (%as-list content))
-         (let ((chunk (%content-text part)))
+       (dolist (part (as-list content))
+         (let ((chunk (content-text part)))
            (when (plusp (length chunk))
              (write-string chunk s))))))
     (t (princ-to-string content))))
+
+(defun %content-text (content)
+  "Old internal name of CONTENT-TEXT (0.14.0)."
+  (content-text content))
 
 (defgeneric part-text (part)
   (:method ((part llm-text-part)) (or (llm-text-part-text part) ""))
@@ -99,7 +121,11 @@ capability-protocol: CAPABILITY-SUPPORTED-P on a catalogue (see llm-protocol/cap
   (:method ((part llm-part)) nil)
   (:method ((part t)) (%content-text part)))
 
-(defun %coerce-tool-call-part (tc)
+(defun coerce-tool-call-part (tc)
+  "TC as an LLM-TOOL-CALL-PART. TC: a part (returned as is), a chat
+`tool_calls` entry (hash table with \"id\" and \"function\" {name, arguments}),
+a flat hash table (id, name, arguments / input), or a plist (:id :name
+:arguments). Missing arguments → \"{}\". Anything else signals LLM-ERROR."
   (cond
     ((llm-tool-call-part-p tc) tc)
     ((hash-table-p tc)
@@ -113,6 +139,10 @@ capability-protocol: CAPABILITY-SUPPORTED-P on a catalogue (see llm-protocol/cap
      (make-llm-tool-call-part :id (getf tc :id) :name (getf tc :name)
                               :arguments (or (getf tc :arguments) "{}")))
     (t (error 'llm-error :message (format nil "not a tool-call part: ~s" tc)))))
+
+(defun %coerce-tool-call-part (tc)
+  "Old internal name of COERCE-TOOL-CALL-PART (0.14.0)."
+  (coerce-tool-call-part tc))
 
 (defun %audio-format-media-type (format)
   "OpenAI input_audio FORMAT (\"wav\", \"mp3\") → a media type."

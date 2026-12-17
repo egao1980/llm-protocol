@@ -366,6 +366,11 @@
            #:*audio-part-tokens*
            #:llm-usage-cost
            #:llm-model-info-cache-read-price
-           #:llm-model-info-cache-write-price))
+           #:llm-model-info-cache-write-price
+           #:invoke-outer-retry
+           #:coerce-role
+           #:content-text
+           #:coerce-tool-call-part
+           #:as-list))
 
 (in-package #:llm-protocol)
