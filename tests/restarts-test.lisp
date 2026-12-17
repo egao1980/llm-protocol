@@ -28,8 +28,9 @@
                              :parts (list (llm-protocol:make-llm-text-part :text "ok"))
                              :model "mock"))))))
     (let ((text (llm-protocol:llm-response-text
-                 (llm-protocol:with-auto-retry
-                   (llm-protocol:generate b "hi")))))
+                 (let ((llm-protocol:*retry-sleep-function* (lambda (s) (declare (ignore s)))))
+                   (llm-protocol:with-auto-retry
+                     (llm-protocol:generate b "hi"))))))
       (ok (equal "ok" text)))
     (ok (= 2 n))))
 

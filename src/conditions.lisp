@@ -228,6 +228,11 @@ processes started from one saved image draw different jitter.")
 (defvar *retry-policy* (make-retry-policy)
   "Default policy for CALL-WITH-RETRY-POLICY and the ai-agent generate step.")
 
+(defvar *retry-sleep-function* #'sleep
+  "0.13.0: function of one argument (seconds) that retries wait with:
+CALL-WITH-RETRY-POLICY's default :SLEEP, WITH-AUTO-RETRY and AUTO-RETRY.
+Tests bind it to record the delays instead of sleeping.")
+
 (defgeneric retry-delay (policy condition attempt)
   (:documentation "Seconds to wait before retrying after ATTEMPT (1-based)
 failed with CONDITION, or NIL when POLICY does not retry it.")
@@ -263,7 +268,7 @@ Bound by STREAM-GENERATE / STREAM-RESPOND (NIL inside GENERATE / RESPOND).")
   "T inside a streaming call that already passed a part to the caller."
   (and *%stream-delivery* (car *%stream-delivery*) t))
 
-(defun call-with-retry-policy (thunk &key (policy *retry-policy*) (sleep #'sleep))
+(defun call-with-retry-policy (thunk &key (policy *retry-policy*) (sleep *retry-sleep-function*))
   "Call THUNK; when it signals an LLM-ERROR that POLICY retries, unwind, call
 SLEEP with the delay and call THUNK again. Other conditions pass through.
 No automatic retry once a streaming call has passed a part to ON-PART (0.10.0).
@@ -288,7 +293,7 @@ Also establishes a RETRY restart (no wait) for outer handlers."
           (funcall sleep delay))
         (incf attempt)))))
 
-(defmacro with-retry-policy ((&key (policy '*retry-policy*) (sleep '#'sleep)) &body body)
+(defmacro with-retry-policy ((&key (policy '*retry-policy*) (sleep '*retry-sleep-function*)) &body body)
   "Run BODY under CALL-WITH-RETRY-POLICY."
   `(call-with-retry-policy (lambda () ,@body) :policy ,policy :sleep ,sleep))
 
@@ -297,22 +302,29 @@ Also establishes a RETRY restart (no wait) for outer handlers."
 (defun %report (stream format-control &rest args)
   (apply #'format stream format-control args))
 
+(defvar *%restart-attempt* nil
+  "Cell (N) of the innermost WITH-LLM-RESTARTS: N is the attempt now running,
+1-based. Its RETRY restart increments it; AUTO-RETRY reads it (0.13.0).")
+
 (defun call-with-llm-restarts (thunk)
   "Establish RETRY / USE-VALUE around THUNK."
-  (tagbody
-   :retry
-     (return-from call-with-llm-restarts
-       (restart-case (funcall thunk)
-         (retry ()
-           :report "Retry the LLM operation"
-           (go :retry))
-         (use-value (value)
-           :report "Use a supplied value instead"
-           :interactive (lambda ()
-                          (format *query-io* "Value to use: ")
-                          (force-output *query-io*)
-                          (list (read *query-io*)))
-           value)))))
+  (let ((attempt (list 1)))
+    (tagbody
+      :retry
+      (return-from call-with-llm-restarts
+        (restart-case (let ((*%restart-attempt* attempt))
+                        (funcall thunk))
+          (retry ()
+            :report "Retry the LLM operation"
+            (incf (car attempt))
+            (go :retry))
+          (use-value (value)
+            :report "Use a supplied value instead"
+            :interactive (lambda ()
+                           (format *query-io* "Value to use: ")
+                           (force-output *query-io*)
+                           (list (read *query-io*)))
+            value))))))
 
 (defmacro with-llm-restarts (&body body)
   `(call-with-llm-restarts (lambda () ,@body)))
@@ -359,19 +371,23 @@ when a streaming candidate fails after parts reached ON-PART (0.10.0)."
     (when r (invoke-restart r))))
 
 (defun auto-retry (condition)
-  "HANDLER-BIND: RETRY when CONDITION is retryable: an LLM-HTTP-ERROR with
-   LLM-HTTP-ERROR-RETRYABLE-P, or another LLM-ERROR whose LLM-RETRY-CLASS is
-   :TRANSIENT (an LLM-TRANSPORT-ERROR other than :CANCELED, 0.12.1).
-   Decline (return) when the error is not retryable so outer handlers run.
+  "HANDLER-BIND: RETRY when *RETRY-POLICY* retries CONDITION (RETRY-DELAY:
+   429, 503 / 529, other retryable 5xx, an LLM-TRANSPORT-ERROR other than
+   :CANCELED). 0.13.0: bounded by the policy's MAX-ATTEMPTS, counted on the
+   innermost WITH-LLM-RESTARTS, and waits the policy's delay (Retry-After
+   included) through *RETRY-SLEEP-FUNCTION* before it retries.
+   Decline (return) when the error is not retried so outer handlers run.
    Declines too once a streaming call has passed a part to ON-PART (0.10.0):
    a retry would deliver the parts again."
   (when (and (typep condition 'llm-error)
-             (if (typep condition 'llm-http-error)
-                 (llm-http-error-retryable-p condition)
-                 (eq :transient (llm-retry-class condition)))
              (not (%stream-parts-delivered-p))
              (find-restart 'retry condition))
-    (invoke-retry condition)))
+    (let ((delay (retry-delay *retry-policy* condition
+                              (if *%restart-attempt* (car *%restart-attempt*) 1))))
+      (when delay
+        (when (plusp delay)
+          (funcall *retry-sleep-function* delay))
+        (invoke-retry condition)))))
 
 (defun auto-ignore-output (condition)
   "HANDLER-BIND: IGNORE-OUTPUT on LLM-OUTPUT-ERROR.
@@ -380,8 +396,12 @@ when a streaming candidate fails after parts reached ON-PART (0.10.0)."
     (invoke-ignore-output condition)))
 
 (defmacro with-auto-retry (&body body)
-  `(handler-bind ((llm-error #'auto-retry))
-     (with-llm-restarts ,@body)))
+  "Run BODY under CALL-WITH-RETRY-POLICY with *RETRY-POLICY* and
+*RETRY-SLEEP-FUNCTION* (0.13.0): at most MAX-ATTEMPTS tries, backoff or
+Retry-After between them."
+  `(call-with-retry-policy (lambda () (with-llm-restarts ,@body))
+                           :policy *retry-policy*
+                           :sleep *retry-sleep-function*))
 
 (defmacro with-auto-ignore-output (&body body)
   `(handler-bind ((llm-output-error #'auto-ignore-output))

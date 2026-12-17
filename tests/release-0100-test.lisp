@@ -98,8 +98,9 @@ part FAIL-AT on the first FAIL-TIMES calls."))
   (let* ((b (%script '("partial" "more") :fail-at fail-at))
          (received (list nil))
          (r (ignore-errors
-              (llm-protocol:with-auto-retry
-                (%stream-call :generate b received)))))
+              (let ((llm-protocol:*retry-sleep-function* (lambda (s) (declare (ignore s)))))
+                (llm-protocol:with-auto-retry
+                  (%stream-call :generate b received))))))
     (if retried
         (progn
           (ok (= 2 (%script-calls b)))
