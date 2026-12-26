@@ -12,7 +12,7 @@ CLOS **turns + typed parts** for [cl-stack](https://github.com/egao1980/cl-stack
 | `llm-protocol/capability` | `:llm` catalogue + `complete` → `generate` + `embed` |
 | `llm-protocol/schema` | `schema-protocol` + `schema-protocol-json` → `llm-response-output` |
 | `llm-protocol/router` | `llm-router-backend` + CLOS policies (fallback / budget / latency) |
-| `llm-protocol/telemetry` | GenAI semconv spans around `generate` / `respond` / `embed` |
+| `llm-protocol/telemetry` | GenAI semconv spans and metrics around `generate` / `respond` / `embed`; opt-in content |
 | `llm-protocol/http` | Dual-typed transport errors for HTTP backends (0.11.0) |
 
 MCP sampling (`create-message` → `generate`) is [`ai-agent-protocol/mcp`](https://github.com/egao1980/ai-agent-protocol) — **not** here.
@@ -163,8 +163,48 @@ Streaming fallback (0.10.0): `stream-generate` / `stream-respond` move to the ne
   (stack-llm:llm-response-text (stack-llm:generate r "hi")))
 ```
 
-**Telemetry** (`llm-protocol/telemetry`). Optional — core stays dep-free. `:around` methods wrap `generate` / `stream-generate` / `respond` / `stream-respond` / `embed` with `telemetry-protocol:with-span` + `instrument-gen-ai-span`. Safe against the no-op default backend. Cost is USD from `llm-usage` × `llm-model-info` `input-price` / `output-price` (USD per 1M; catalog `:models` fills gaps). Token usage (`gen_ai.client.token.usage`) is recorded once per model call, by the innermost span (0.4.0): a span whose call went through another LLM span (default `stream-respond`, a `stream-generate` built on `generate`, the router) keeps its attributes but records no metric. Router spans have operation name `route` and `llm.router.candidate` (class name of the candidate that answered).
+**Telemetry** (`llm-protocol/telemetry`). Optional; the core stays dep-free. `:around` methods put a span around `generate` / `stream-generate` / `respond` / `stream-respond` / `embed` and record metrics on `telemetry-protocol`. With the no-op default backend a call only checks that telemetry is off: no span, no price lookup. Names follow the [OpenTelemetry GenAI semantic conventions v0.1.0](https://github.com/open-telemetry/semantic-conventions-genai) (2026-11-21, status Development). Names starting with `llm.` and `gen_ai.usage.cost` are our own.
 
+| Span attribute | Value |
+|---|---|
+| `gen_ai.operation.name` | `chat`, `embeddings`; `route` for the router's own span |
+| `gen_ai.provider.name` | `(backend-provider-name backend)`, else the catalog's name, else the class name |
+| `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.id` | |
+| `gen_ai.request.max_tokens` / `.temperature` / `.top_p`, `gen_ai.request.stream` | when set; `stream` only when true |
+| `gen_ai.response.finish_reasons` | list: `stop`, `length`, `tool_call`, `content_filter`, `refusal`, `pause_turn`, `compaction`, `error` |
+| `gen_ai.response.time_to_first_chunk` | seconds; streaming with `on-part` |
+| `gen_ai.usage.input_tokens` | the whole prompt, cached tokens included |
+| `gen_ai.usage.output_tokens` | reasoning tokens included |
+| `gen_ai.usage.cache_read.input_tokens`, `.cache_write.input_tokens`, `.reasoning.output_tokens` | parts of the two above; only when reported and not zero |
+| `gen_ai.usage.cost` (ours) | USD; only when every price it needs is known |
+| `error.type`, `http.response.status_code` | `llm-error-type`; the status of an `llm-http-error` |
+| `llm.request.attempt` (ours) | 2, 3, ... on a retry |
+| `llm.request.tool.count` (ours) | tools offered |
+| `llm.router.candidate` (ours) | on `route`: class name of the candidate that answered |
+
+| Metric | Kind, unit |
+|---|---|
+| `gen_ai.client.inference.duration`, `gen_ai.client.embeddings.duration` | histogram, s; with `error.type` on failure |
+| `gen_ai.client.inference.time_to_first_chunk` | histogram, s |
+| `gen_ai.client.inference.usage.input_tokens`, `.output_tokens`, `.cache_read.input_tokens`, `.cache_write.input_tokens`, `.reasoning.output_tokens` | counter, {token} |
+| `gen_ai.client.inference.operation.input_tokens`, `.output_tokens`, `gen_ai.client.embeddings.operation.input_tokens` | histogram, {token} per call |
+| `llm.client.cost` (ours) | counter, USD |
+| `llm.client.errors` (ours) | counter, {error}; with `error.type` |
+
+- **Metric attributes** are operation, provider, request and response model, `error.type` and `gen_ai.token.modality` (`unknown`: no backend splits usage by modality). Attributes from `with-telemetry-attributes` follow telemetry-protocol's rule: `user.id`, `session.id` and `gen_ai.conversation.id` reach spans only, other keys metrics too, so keep those few.
+- **Once per model call.** A call that goes through several spans (default `stream-respond`, the router) is counted by the innermost. Do not add up the token attributes of nested spans.
+- **Errors.** `llm-error-type` names the condition class (`llm-rate-limited`, `llm-context-overflow`, ...), the kind of a transport error (`timeout`, `connect`, `reset`, `tls`, `canceled`), or `_OTHER`. A stream the caller leaves half way ends its span as `canceled` and is not an error in `llm.client.errors`. Error messages are never recorded here, because a provider can echo the prompt. A span of your own made with `with-span` around the call does store the message, unless you bind `telemetry-protocol:*record-exception-messages*` to NIL.
+- **One span per attempt.** Retry loops run in the caller (`with-retry-policy`, the `retry` restart), so each attempt is a call with its own duration and usage; the wait between them belongs to neither. Retries inside a backend are part of its one span.
+- **Clock.** `get-internal-real-time`, monotonic on SBCL.
+
+**Prompts and answers are not recorded** unless the program sets `*capture-llm-content*`; no environment variable does it. `:event` (or T) puts them on a `gen_ai.client.inference.operation.details` span event, `:span` on span attributes, `:both` on both, as `gen_ai.input.messages` and `gen_ai.output.messages` (JSON). System turns are the `system` messages of the input; tool definitions are not recorded, images and audio only by media type. Each text goes through `telemetry-protocol:redact-text` with the redaction policy in force (the default policy when there is none) and is then cut: `*llm-content-size-limit*` (8192) UTF-8 octets of text per attribute, on a character boundary, newest input first. The default policy finds secrets by their key (`api_key: ...`, `"password": ...`), not a bare secret in running text.
+
+```lisp
+(let ((stack-llm:*capture-llm-content* :event))
+  (stack-llm:generate backend "hi"))
+```
+
+**Telemetry changes (0.15.0).** Needs telemetry-protocol 0.6.0. New: the duration, time to first chunk, error, cost and per-call token metrics, `error.type`, finish reasons, cache and reasoning tokens, content capture; `llm-usage-reasoning-tokens`, `backend-provider-name` (backends should define it), `current-llm-attempt`, `llm-error-type`. Changed with the conventions: the counter `gen_ai.client.token.usage` is now `gen_ai.client.inference.usage.*` (no `gen_ai.token.type`); `gen_ai.usage.input_tokens` includes cached tokens; failed calls now have metrics. A cost whose price is only partly known is absent (it was too low before).
 ```lisp
 (asdf:load-system "llm-protocol/telemetry")
 (stack-telemetry:use-recording-telemetry)

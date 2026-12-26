@@ -34,7 +34,7 @@
              (%tel-attr attrs telemetry-protocol:+gen-ai-usage-input-tokens+)))
       (ok (= (llm-protocol:llm-usage-output-tokens usage)
              (%tel-attr attrs telemetry-protocol:+gen-ai-usage-output-tokens+)))
-      (ok (null (%tel-attr attrs llm-protocol::+gen-ai-usage-cost+))))))
+      (ok (null (%tel-attr attrs "gen_ai.usage.cost"))))))
 
 (deftest generate-span-cost-from-catalog-prices
   (with-recording-llm-telemetry
@@ -55,7 +55,7 @@
                                telemetry-protocol:*telemetry-backend*)
                               "generate"))
              (cost (%tel-attr (telemetry-protocol:telemetry-span-attributes span)
-                              llm-protocol::+gen-ai-usage-cost+)))
+                              "gen_ai.usage.cost")))
         (ok span)
         (ok (numberp cost))
         (ok (< (abs (- cost expected)) 1d-12))))))
@@ -75,7 +75,7 @@
                                telemetry-protocol:*telemetry-backend*)
                               "generate"))
              (cost (%tel-attr (telemetry-protocol:telemetry-span-attributes span)
-                              llm-protocol::+gen-ai-usage-cost+)))
+                              "gen_ai.usage.cost")))
         (ok span)
         (ok (numberp cost))
         (ok (< (abs (- cost expected)) 1d-12))))))
