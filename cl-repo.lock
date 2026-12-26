@@ -5,9 +5,6 @@
  (:system "alexandria" :version "1.0.1" :index-digest
   "sha256:d494ab8de2265f0ddd53b8a364fdfa9cfabce955e59c050a1f1df87ba907261b"
   :registry "https://ghcr.io")
- (:system "asdf-native" :version "0.3.4" :index-digest
-  "sha256:1b3d38cba09e2a22b922d0610fc47fad4bd3999c79be25cf550b7f93d48fb596"
-  :registry "https://ghcr.io")
  (:system "atomic-protocol" :version "0.2.0" :index-digest
   "sha256:df226011af9554bd16b8c36f333c4d513fc5e2a4543754c277aecbe743e95872"
   :registry "https://ghcr.io")
@@ -31,9 +28,6 @@
   :registry "https://ghcr.io")
  (:system "cffi" :version "0.24.1.99.1" :index-digest
   "sha256:6d09964a586dcb6d310d42417298ad6cb635323e2060132772977eb5b0729e0a"
-  :registry "https://ghcr.io")
- (:system "cffi-grovel" :version "0.24.1.99.1" :index-digest
-  "sha256:783f46c82149c5b4867c8642806aeee90de4a654b3c38c57d33daa1f49ce8f44"
   :registry "https://ghcr.io")
  (:system "cl-cookie" :version "0.2.0" :index-digest
   "sha256:bbfff8dd73f5301c84594b5128362d6b97a272e288bd76ab453cd501fc72b1fd"
@@ -141,8 +135,8 @@
  (:system "static-vectors" :version "1.9.3.1" :index-digest
   "sha256:e27c472e38b52dfa8be678ad0a35576786b0b0b774cc40749d55604b694c4246"
   :registry "https://ghcr.io")
- (:system "telemetry-protocol" :version "0.5.0" :index-digest
-  "sha256:431fd42c8cb3c336051b2bc974d66121faef5bb3505228c048a1b3fb36daaa69"
+ (:system "telemetry-protocol" :version "0.6.0" :index-digest
+  "sha256:9ea438f0b0fdf157dcc1ae1efe2131ed9ff713252c6825137e0c96a3083af4cc"
   :registry "https://ghcr.io")
  (:system "trivial-features" :version "1.0.1" :index-digest
   "sha256:15c8878cf6a4bc3ec0caee8cd71928e27d2142c53850034c8195a0006e08f920"
@@ -165,4 +159,4 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("llm-protocol.asd"
-   "sha256:d91237ad002c8adde7a3a613c72089209ab85d038d2c797a1aabac06e2b4ae0a")))
+   "sha256:7cf87c90ab1505a8c18ae2868863558e5e42affa333ccc824f2bb440badcedb5")))

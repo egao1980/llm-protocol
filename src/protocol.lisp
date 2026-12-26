@@ -26,6 +26,14 @@
   (:method ((backend null))
     (backend-model (%ensure-backend))))
 
+(defgeneric backend-provider-name (backend)
+  (:documentation "0.15.0: the provider BACKEND talks to, a string, or NIL when
+it does not know. Use the names of the OpenTelemetry GenAI conventions
+(gen_ai.provider.name) where one fits: \"openai\", \"anthropic\", \"ollama\", ...")
+  (:method (backend)
+    (declare (ignore backend))
+    nil))
+
 (defgeneric backend-supports-p (backend feature)
   (:documentation "Wire-level probe. Client lookup of what can be done is
 capability-protocol: CAPABILITY-SUPPORTED-P on a catalogue (see llm-protocol/capability).")
@@ -726,7 +734,8 @@ CLOS designators need llm-protocol/schema.")
                          :output-tokens (sum #'llm-usage-output-tokens)
                          :total-tokens (sum #'llm-usage-total-tokens)
                          :cache-read-tokens (sum #'llm-usage-cache-read-tokens)
-                         :cache-write-tokens (sum #'llm-usage-cache-write-tokens))))))
+                         :cache-write-tokens (sum #'llm-usage-cache-write-tokens)
+                         :reasoning-tokens (sum #'llm-usage-reasoning-tokens))))))
 
 (defun %repair-structured-output (backend payload args settings response policy)
   "Apply remaining repair steps. Returns RESPONSE or the repair GENERATE result;

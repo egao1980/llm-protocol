@@ -29,6 +29,9 @@ or NIL. Non-NIL: the backend compacts natively (SERVER-COMPACT).")))
 (defmethod backend-model ((backend mock-llm-backend))
   (mock-llm-default-model backend))
 
+(defmethod backend-provider-name ((backend mock-llm-backend))
+  "mock")
+
 (defmethod backend-supports-p ((backend mock-llm-backend) (feature (eql :tools)))
   t)
 

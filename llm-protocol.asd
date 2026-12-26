@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.14.1"
+  :version "0.15.0"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -57,14 +57,17 @@
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
 (defsystem "llm-protocol/telemetry"
-  :version "0.4.1"
-  :description "GenAI semconv spans for llm-protocol generate/respond/embed"
+  :version "0.5.0"
+  :description "GenAI semconv spans and metrics for llm-protocol generate/respond/embed"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "llm-protocol" "0.13.0") "telemetry-protocol")
+  :depends-on ((:version "llm-protocol" "0.15.0")
+               (:version "telemetry-protocol" "0.6.0")
+               (:version "json-protocol" "0.22.0"))
   :pathname "src/telemetry"
   :serial t
-  :components ((:file "instrument"))
+  :components ((:file "content")
+               (:file "instrument"))
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
 (defsystem "llm-protocol/http"
@@ -106,7 +109,8 @@
                (:file "http-transport-test")
                (:file "release-0121-test")
                (:file "release-0130-test")
-               (:file "release-0140-test"))
+               (:file "release-0140-test")
+               (:file "release-0150-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

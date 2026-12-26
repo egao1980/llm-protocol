@@ -124,12 +124,13 @@ part FAIL-AT on the first FAIL-TIMES calls."))
 ;;; #25: usage metrics once per model call.
 
 (defun %token-usage-sum ()
-  (reduce #'+ (remove llm-protocol::+gen-ai-client-token-usage+
-                      (telemetry-protocol:recorded-metrics
+  (loop for metric in (telemetry-protocol:recorded-metrics
                        telemetry-protocol:*telemetry-backend*)
-                      :key #'telemetry-protocol:telemetry-metric-name
-                      :test-not #'equal)
-          :key #'telemetry-protocol:telemetry-metric-value))
+        when (member (telemetry-protocol:telemetry-metric-name metric)
+                     '("gen_ai.client.inference.usage.input_tokens"
+                       "gen_ai.client.inference.usage.output_tokens")
+                     :test #'equal)
+          sum (telemetry-protocol:telemetry-metric-value metric)))
 
 (defun %usage-total (r)
   (let ((u (llm-protocol:llm-response-usage r)))
@@ -167,5 +168,5 @@ part FAIL-AT on the first FAIL-TIMES calls."))
       (ok route "router span has its own operation name")
       (ok (equal "mock-llm-backend"
                  (%tel-attr (telemetry-protocol:telemetry-span-attributes route)
-                            llm-protocol::+llm-router-candidate+))
+                            llm-protocol:+llm-router-candidate+))
           "router span names the chosen candidate"))))

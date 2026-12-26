@@ -170,17 +170,22 @@
                       :documentation "Prompt tokens served from the provider's cache.")
    (cache-write-tokens :initarg :cache-write-tokens
                        :accessor llm-usage-cache-write-tokens :initform nil
-                       :documentation "Prompt tokens written to the provider's cache."))
+                       :documentation "Prompt tokens written to the provider's cache.")
+   (reasoning-tokens :initarg :reasoning-tokens
+                     :accessor llm-usage-reasoning-tokens :initform nil
+                     :documentation "Thinking tokens, a part of OUTPUT-TOKENS (0.15.0).
+NIL when the provider does not report them."))
   (:documentation "Token counts a provider reported for one response.
 INPUT-TOKENS excludes cached prompt tokens when the provider reports them
 apart (Anthropic); LLM-USAGE-PROMPT-TOKENS adds them back."))
 
 (defun make-llm-usage (&key input-tokens output-tokens total-tokens
-                         cache-read-tokens cache-write-tokens)
+                         cache-read-tokens cache-write-tokens reasoning-tokens)
   (make-instance 'llm-usage :input-tokens input-tokens
-                 :output-tokens output-tokens :total-tokens total-tokens
-                 :cache-read-tokens cache-read-tokens
-                 :cache-write-tokens cache-write-tokens))
+                            :output-tokens output-tokens :total-tokens total-tokens
+                            :cache-read-tokens cache-read-tokens
+                            :cache-write-tokens cache-write-tokens
+                            :reasoning-tokens reasoning-tokens))
 
 (defun llm-usage-prompt-tokens (usage)
   "Whole prompt size USAGE measured: input plus cache read and write tokens."

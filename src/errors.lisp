@@ -318,3 +318,27 @@ status method's rule), so RETRY-POLICY and AUTO-RETRY agree."
 (defmethod llm-retry-class ((condition llm-transport-error))
   ":TRANSIENT, except NIL for kind :CANCELED (the caller gave up)."
   (if (eq (llm-transport-error-kind condition) :canceled) nil :transient))
+
+;;; --- error types for telemetry (0.15.0, #26) ------------------------------
+
+(defgeneric llm-error-type (condition)
+  (:documentation "Low-cardinality name of CONDITION's class of failure, for
+error.type. Never contains text from the provider: the name of the llm-protocol
+condition class; the kind for an LLM-TRANSPORT-ERROR (timeout, connect, reset,
+tls, canceled); _OTHER for a condition that is not an LLM-ERROR.")
+  (:method ((condition t)) "_OTHER")
+  (:method ((condition llm-error)) "llm-error")
+  (:method ((condition llm-missing-backend)) "llm-missing-backend")
+  (:method ((condition llm-unsupported)) "llm-unsupported")
+  (:method ((condition llm-unknown-provider)) "llm-unknown-provider")
+  (:method ((condition llm-output-error)) "llm-output-error")
+  (:method ((condition llm-budget-exceeded)) "llm-budget-exceeded")
+  (:method ((condition llm-context-overflow)) "llm-context-overflow")
+  (:method ((condition llm-http-error)) "llm-http-error")
+  (:method ((condition llm-incomplete-response)) "llm-incomplete-response")
+  (:method ((condition llm-rate-limited)) "llm-rate-limited")
+  (:method ((condition llm-overloaded)) "llm-overloaded")
+  (:method ((condition llm-auth-error)) "llm-auth-error")
+  (:method ((condition llm-not-found)) "llm-not-found")
+  (:method ((condition llm-transport-error))
+    (string-downcase (llm-transport-error-kind condition))))

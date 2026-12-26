@@ -268,12 +268,21 @@ Bound by STREAM-GENERATE / STREAM-RESPOND (NIL inside GENERATE / RESPOND).")
   "T inside a streaming call that already passed a part to the caller."
   (and *%stream-delivery* (car *%stream-delivery*) t))
 
+(defvar *%attempt* 1
+  "Attempt now running, 1-based; retry loops inside each other add up.")
+
+(defun current-llm-attempt ()
+  "0.15.0: 1 for a first try, 2 for the first retry, and so on: the attempt the
+enclosing CALL-WITH-RETRY-POLICY and RETRY restarts are at."
+  *%attempt*)
+
 (defun call-with-retry-policy (thunk &key (policy *retry-policy*) (sleep *retry-sleep-function*))
   "Call THUNK; when it signals an LLM-ERROR that POLICY retries, unwind, call
 SLEEP with the delay and call THUNK again. Other conditions pass through.
 No automatic retry once a streaming call has passed a part to ON-PART (0.10.0).
 Also establishes a RETRY restart (no wait) for outer handlers."
-  (let ((attempt 1))
+  (let ((attempt 1)
+        (base *%attempt*))
     (loop
       (let ((delay nil))
         (restart-case
@@ -285,7 +294,8 @@ Also establishes a RETRY restart (no wait) for outer handlers."
                                      (when (and d (not (%stream-parts-delivered-p)))
                                        (setf delay d)
                                        (invoke-restart retry))))))
-                  (funcall thunk))))
+                  (let ((*%attempt* (+ base attempt -1)))
+                    (funcall thunk)))))
           (retry ()
             :report "Retry the LLM operation"
             nil))
@@ -308,11 +318,13 @@ Also establishes a RETRY restart (no wait) for outer handlers."
 
 (defun call-with-llm-restarts (thunk)
   "Establish RETRY / USE-VALUE around THUNK."
-  (let ((attempt (list 1)))
+  (let ((attempt (list 1))
+        (base *%attempt*))
     (tagbody
       :retry
       (return-from call-with-llm-restarts
-        (restart-case (let ((*%restart-attempt* attempt))
+        (restart-case (let ((*%restart-attempt* attempt)
+                            (*%attempt* (+ base (car attempt) -1)))
                         (funcall thunk))
           (retry ()
             :report "Retry the LLM operation"

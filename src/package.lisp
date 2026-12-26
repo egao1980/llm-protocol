@@ -371,6 +371,17 @@
            #:coerce-role
            #:content-text
            #:coerce-tool-call-part
-           #:as-list))
+           #:as-list
+           #:llm-usage-reasoning-tokens
+           #:backend-provider-name
+           #:current-llm-attempt
+           #:llm-error-type
+           #:*capture-llm-content*
+           #:*llm-content-size-limit*
+           #:+llm-client-cost+
+           #:+llm-client-errors+
+           #:+llm-request-attempt+
+           #:+llm-request-tool-count+
+           #:+llm-router-candidate+))
 
 (in-package #:llm-protocol)
