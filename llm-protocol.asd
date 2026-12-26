@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.14.0"
+  :version "0.14.1"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -34,12 +34,12 @@
   :in-order-to ((test-op (test-op "llm-protocol/tests"))))
 
 (defsystem "llm-protocol/schema"
-  :version "0.1.0"
+  :version "0.1.1"
   :description "schema-protocol + schema-protocol-json structured output for llm-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ("llm-protocol" "schema-protocol" "schema-protocol-json"
-               "json-protocol" "json-backend-jzon")
+  :depends-on ("llm-protocol" "schema-protocol" (:version "schema-protocol-json" "0.7.1")
+               (:version "json-protocol" "0.22.0"))
   :serial t
   :pathname "src/schema"
   :components ((:file "adapter"))

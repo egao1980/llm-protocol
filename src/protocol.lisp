@@ -540,9 +540,8 @@ CLOS designators need llm-protocol/schema.")
 (defun %try-decode-json-text (text)
   (when (%looks-like-json text)
     (let* ((pkg (find-package '#:json-protocol))
-           (decode (and pkg (find-symbol "DECODE" pkg)))
-           (backend (and pkg (find-symbol "*JSON-BACKEND*" pkg))))
-      (when (and decode (fboundp decode) backend (symbol-value backend))
+           (decode (and pkg (find-symbol "DECODE" pkg))))
+      (when (and decode (fboundp decode))
         (ignore-errors (funcall decode text))))))
 
 (defun %fence-body (text)
@@ -605,7 +604,7 @@ CLOS designators need llm-protocol/schema.")
 
 (defun try-parse-json-output (source &key relaxed)
   "Decode SOURCE as JSON when it looks like an object/array. Else NIL.
-   Soft-uses json-protocol when a backend is bound.
+   Soft-uses json-protocol when it is loaded.
    RELAXED T: extract the first JSON object/array from mixed text or
    markdown fences (``` / ```json) before decoding."
   (cond
