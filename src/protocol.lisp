@@ -468,7 +468,7 @@ items is an error — use COERCE-ITEMS.")
    :output-repair (if output-repair-p
                       output-repair
                       (llm-settings-output-repair settings))
-   :extra (llm-settings-extra settings)))
+   :extra (llm-settings-extra settings) :top-logprobs (llm-settings-top-logprobs settings)))
 
 (defun %settings-with-output (settings output)
   (let ((s (coerce-settings settings)))

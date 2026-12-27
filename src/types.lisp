@@ -137,14 +137,20 @@
                   :initform :inherit
                   :documentation "Overrides *STRUCTURED-OUTPUT-REPAIR* for one call.
 :INHERIT uses the special. NIL / :SIGNAL signals LLM-OUTPUT-ERROR.")
+   (top-logprobs :initarg :top-logprobs :accessor llm-settings-top-logprobs
+                 :initform nil
+                 :documentation "How many alternatives per generated token to
+report in LLM-RESPONSE-LOGPROBS, or NIL for none. A backend without the
+:LOGPROBS feature ignores it.")
    (extra :initarg :extra :accessor llm-settings-extra :initform nil)))
 
 (defun make-llm-settings (&key temperature max-tokens stop top-p response-format
-                            output extra (output-repair :inherit))
+                            output extra (output-repair :inherit) top-logprobs)
   (make-instance 'llm-settings
                  :temperature temperature :max-tokens max-tokens :stop stop
                  :top-p top-p :response-format response-format
-                 :output output :output-repair output-repair :extra extra))
+                 :output output :output-repair output-repair
+                 :top-logprobs top-logprobs :extra extra))
 
 (defun llm-settings-p (x)
   (typep x 'llm-settings))
@@ -257,12 +263,16 @@ apart (Anthropic); LLM-USAGE-PROMPT-TOKENS adds them back."))
                   :initform :stop)
    (usage :initarg :usage :accessor llm-response-usage :initform nil)
    (output :initarg :output :accessor llm-response-output :initform nil
-           :documentation "Parsed structured output (schema-protocol instance), or NIL.")))
+           :documentation "Parsed structured output (schema-protocol instance), or NIL.")
+   (logprobs :initarg :logprobs :accessor llm-response-logprobs :initform nil
+             :documentation "One alist (token . logprob) per generated token, most
+likely first, or NIL when not asked for or not reported.")))
 
-(defun make-llm-response (&key parts items id model (finish-reason :stop) usage output)
+(defun make-llm-response (&key parts items id model (finish-reason :stop) usage output
+                            logprobs)
   (make-instance 'llm-response :parts (copy-list parts) :items (copy-list items)
-                 :id id :model model :finish-reason finish-reason :usage usage
-                 :output output))
+                               :id id :model model :finish-reason finish-reason :usage usage
+                               :output output :logprobs logprobs))
 
 (defun llm-response-p (x)
   (typep x 'llm-response))

@@ -198,6 +198,8 @@
            #:llm-response-model
            #:llm-response-finish-reason
            #:llm-response-usage
+           #:llm-response-logprobs
+           #:llm-settings-top-logprobs
            #:llm-response-content
            #:llm-response-text
            #:llm-response-thinking

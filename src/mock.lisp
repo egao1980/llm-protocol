@@ -47,6 +47,9 @@ or NIL. Non-NIL: the backend compacts natively (SERVER-COMPACT).")))
 (defmethod backend-supports-p ((backend mock-llm-backend) (feature (eql :embeddings)))
   t)
 
+(defmethod backend-supports-p ((backend mock-llm-backend) (feature (eql :logprobs)))
+  t)
+
 (defun %mock-embedding-vector (text dimensions)
   (let* ((n (or dimensions 8))
          (v (make-array n :element-type 'single-float :initial-element 0f0)))
