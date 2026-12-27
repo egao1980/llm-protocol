@@ -1,5 +1,5 @@
 (defsystem "llm-protocol"
-  :version "0.15.0"
+  :version "0.16.0"
   :description "CLOS LLM protocol (turns + typed parts) for cl-stack; not blackboard core"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -110,6 +110,7 @@
                (:file "release-0121-test")
                (:file "release-0130-test")
                (:file "release-0140-test")
+               (:file "logprobs-test")
                (:file "release-0150-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)

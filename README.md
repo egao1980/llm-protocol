@@ -131,6 +131,8 @@ Content: `llm-response-content` / `llm-response-parts` (blocks), `llm-response-t
 
 **Helpers for backends (0.14.0).** For provider backends and adapters that decode JSON themselves: `as-list` (JSON array / list / NIL / scalar → list), `coerce-tool-call-part` (chat `tool_calls` entry, flat hash or plist → `llm-tool-call-part`), `coerce-role` (`"assistant"`, `:system`, … → turn role; `"function"` → `:tool`, unknown → `:user`), `content-text` (string, text part, `{type:text}` item or a list of them → text). `invoke-outer-retry` is for a backend's own `retry` restart body: it re-runs the call through the outer `retry` and, unlike `invoke-retry`, signals `llm-error` when none is active. Type and role strings from outside are matched against existing keywords and never interned. The old `%`-names stay for one release.
 
+**Token log probabilities (0.16.0).** `:top-logprobs n` in the settings asks for them; `llm-response-logprobs` is one alist `(token . logprob)` per generated token, most likely first, or `NIL`. Probe with `(backend-supports-p backend :logprobs)`; a backend without it ignores the setting.
+
 **The `retry` restart** that `with-llm-restarts` and `call-with-retry-policy` establish is `llm-protocol:retry` (exported since 0.8.0), next to the standard `use-value`. A handler can name it directly (`(invoke-restart 'stack-llm:retry)`), and a package that `:use`s llm-protocol gets the same symbol, not a restart of its own name. `invoke-retry` is the helper.
 
 ```lisp
